@@ -166,14 +166,14 @@ local function AutoAnchor(parent, isNameplate)
     return parent
 end
 
-local function SetBadge(parent, unit, enabledKey, positionKey, sizeKey,
+local function SetBadge(parent, anchorParent, unit, enabledKey, positionKey, sizeKey,
     baseHorizontalOffsetKey, horizontalOffsetKey, verticalOffsetKey)
     local settings = Addon.db and Addon.db.settings
     if not parent then return end
     if not settings or not settings[enabledKey] then Hide(parent); return end
     if not unit then Hide(parent); return end
     local auto = settings[positionKey] == "AUTO"
-    local anchor = auto and AutoAnchor(parent, enabledKey == "nameplateBadge") or parent
+    local anchor = auto and AutoAnchor(anchorParent, enabledKey == "nameplateBadge") or anchorParent
     local point, relativePoint, x, y = BadgeAnchor(
         settings[positionKey], auto and 4 or settings[baseHorizontalOffsetKey],
         settings[horizontalOffsetKey], settings[verticalOffsetKey])
@@ -214,12 +214,38 @@ end
 
 --========== plates ==========
 local function PlateFrame(unit)
-    local np = C_NamePlate and C_NamePlate.GetNamePlateForUnit(unit)
-    if not np then return nil end
-    return np.UnitFrame or np          -- consistent key for cache + hide
+    return C_NamePlate and C_NamePlate.GetNamePlateForUnit(unit)
 end
 
-local function DescribePlate(parent, settings)
+local overlays = setmetatable({}, { __mode = "k" })
+local plateTokens = {}
+
+local function OverlayFor(parent)
+    local overlay = overlays[parent]
+    if not overlay then
+        overlay = CreateFrame("Frame", nil, parent)
+        overlay:SetAllPoints(parent)
+        overlay:EnableMouse(false)
+        overlays[parent] = overlay
+    end
+    overlay:SetFrameLevel(parent:GetFrameLevel() + 10)
+    return overlay
+end
+
+local function PlateAnchor(plate)
+    local unitFrame = plate.UnitFrame
+    if unitFrame and unitFrame:IsShown() then
+        local alpha = unitFrame:GetAlpha()
+        if not (type(issecretvalue) == "function" and issecretvalue(alpha))
+            and type(alpha) == "number" and alpha > 0 then
+            return unitFrame
+        end
+    end
+    return plate
+end
+
+local function DescribePlate(plate, settings)
+    local parent = PlateAnchor(plate)
     local function Name(frame)
         if not frame then return "none" end
         if frame == parent then return "parent" end
@@ -244,7 +270,7 @@ local function DescribePlate(parent, settings)
             .. ",points:" .. Read(function() return frame:GetNumPoints() end)
             .. ",relative:" .. Read(function() local _, _, point = frame:GetPoint(); return point end)
     end
-    local icon = icons[parent]
+    local icon = icons[overlays[plate]]
     local actualAnchor
     if icon then
         local ok, anchor = pcall(function() local _, relativeTo = icon:GetPoint(); return relativeTo end)
@@ -274,7 +300,8 @@ local function SchedulePlateRefresh(parent)
     C_Timer.After(0, function()
         pendingPlates[parent] = nil
         local unit = parent.unit
-        if type(unit) == "string" and PlateFrame(unit) == parent then
+        local plate = type(unit) == "string" and PlateFrame(unit)
+        if plate and plate.UnitFrame == parent then
             Badges:RefreshPlate(unit)
         end
     end)
@@ -296,23 +323,32 @@ local function WatchPlate(parent)
 end
 
 function Badges:RefreshPlate(unit)
-    local parent = PlateFrame(unit)
-    if not parent then return end
-    WatchPlate(parent)
-    SetBadge(parent, unit, "nameplateBadge", "nameplateBadgePosition",
+    local plate = PlateFrame(unit)
+    if not plate then return end
+    if plate.UnitFrame then WatchPlate(plate.UnitFrame) end
+    SetBadge(OverlayFor(plate), PlateAnchor(plate), unit, "nameplateBadge", "nameplateBadgePosition",
         "nameplateBadgeIconSize", "nameplateBadgePadding",
         "nameplateBadgeHorizontalOffset", "nameplateBadgeVerticalOffset")
 end
 
 function Badges:HidePlate(unit)
-    Hide(PlateFrame(unit))
+    local plate = plateTokens[unit] or PlateFrame(unit)
+    plateTokens[unit] = nil
+    if plate then Hide(overlays[plate]) end
 end
 
 --========== target ==========
+local targetParent
+
 local function RefreshTarget()
-    if not TargetFrame then return end
-    if not UnitExists("target") then Hide(TargetFrame); return end
-    SetBadge(TargetFrame, "target", "targetBadge", "targetBadgePosition",
+    local replacement = _G.EllesmereUIUnitFrames_Target
+    local frame = replacement and replacement:IsShown() and replacement or TargetFrame
+    local parent = frame == replacement and frame and OverlayFor(frame) or frame
+    if targetParent and targetParent ~= parent then Hide(targetParent) end
+    targetParent = parent
+    if not parent then return end
+    if not UnitExists("target") then Hide(parent); return end
+    SetBadge(parent, frame, "target", "targetBadge", "targetBadgePosition",
         "targetBadgeIconSize", "targetBadgePadding",
         "targetBadgeHorizontalOffset", "targetBadgeVerticalOffset")
 end
@@ -359,8 +395,16 @@ end
 local function HandleEvent(event, arg1)
     if event == "PLAYER_TARGET_CHANGED" or event == "PLAYER_ENTERING_WORLD" then
         RefreshCurrent()
+        C_Timer.After(0, RefreshTarget)
     elseif event == "NAME_PLATE_UNIT_ADDED" then
+        plateTokens[arg1] = PlateFrame(arg1)
         Badges:RefreshPlate(arg1)
+        local plate = plateTokens[arg1]
+        C_Timer.After(0, function()
+            if plate and plateTokens[arg1] == plate and PlateFrame(arg1) == plate then
+                Badges:RefreshPlate(arg1)
+            end
+        end)
     elseif event == "NAME_PLATE_UNIT_REMOVED" then
         Badges:HidePlate(arg1)
     elseif event == "UNIT_FLAGS" or event == "UNIT_FACTION" then

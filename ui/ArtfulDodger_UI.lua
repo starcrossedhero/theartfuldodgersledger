@@ -344,10 +344,16 @@ local function SortRows(rows, sort)
     end)
 end
 
-local function CreateMinimapButton()
-    if rawget(_G, "AddonCompartmentFrame") or not Minimap then return end
+local minimapButton
 
-    local button = CreateFrame("Button", "ArtfulDodgerMinimapButton", UIParent)
+local function CreateMinimapButton()
+    if minimapButton or not Minimap then return end
+    local isAddOnLoaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or _G.IsAddOnLoaded
+    if rawget(_G, "AddonCompartmentFrame")
+        and not (isAddOnLoaded and isAddOnLoaded("EllesmereUIMinimap")) then return end
+
+    local button = CreateFrame("Button", "ArtfulDodgerMinimapButton", Minimap)
+    minimapButton = button
     button:SetSize(24, 24)
     button:SetPoint("BOTTOMRIGHT", Minimap, "TOPLEFT", 0, 0)
     button:SetFrameStrata("HIGH")
@@ -357,6 +363,7 @@ local function CreateMinimapButton()
     button:RegisterForClicks("LeftButtonUp")
     button:SetNormalTexture("Interface\\Icons\\INV_Misc_Coin_01")
     local icon = button:GetNormalTexture()
+    button.icon = icon
     icon:SetSize(20, 20)
     icon:ClearAllPoints()
     icon:SetPoint("CENTER", button, "CENTER")
@@ -381,8 +388,11 @@ local function CreateMinimapButton()
         button:ClearAllPoints()
         button:SetPoint("CENTER", Minimap, "CENTER", position.x, position.y)
     end
-    button:SetScript("OnDragStart", function(self) self:StartMoving() end)
+    button:SetScript("OnDragStart", function(self)
+        if self:GetParent() == Minimap then self:StartMoving() end
+    end)
     button:SetScript("OnDragStop", function(self)
+        if self:GetParent() ~= Minimap then return end
         self:StopMovingOrSizing()
         local buttonX, buttonY = self:GetCenter()
         local minimapX, minimapY = Minimap:GetCenter()
@@ -399,7 +409,9 @@ local function CreateMinimapButton()
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("The Artful Dodger's Ledger", 1, 1, 1)
         GameTooltip:AddLine("Click to open", 1, 1, 1)
-        GameTooltip:AddLine("Right-click and drag to move", 1, 1, 1)
+        if self:GetParent() == Minimap then
+            GameTooltip:AddLine("Right-click and drag to move", 1, 1, 1)
+        end
         GameTooltip:Show()
     end)
     button:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -413,6 +425,14 @@ function UI:Init()
     Addon:RegisterMessage(ns.Events.Session.Reset, self, "RefreshIfShown")
     Addon:RegisterMessage(ns.Events.History.Reset, self, "RefreshIfShown")
     CreateMinimapButton()
+    local listener = CreateFrame("Frame")
+    listener:RegisterEvent("PLAYER_LOGIN")
+    listener:RegisterEvent("ADDON_LOADED")
+    listener:SetScript("OnEvent", function(_, event, name)
+        if event == "PLAYER_LOGIN" or name == "EllesmereUIMinimap" then
+            CreateMinimapButton()
+        end
+    end)
 end
 
 function UI:Create()
