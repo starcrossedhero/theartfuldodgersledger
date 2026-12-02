@@ -45,6 +45,12 @@ function Commands:ChatCommandListener(input)
         else enabled = not Addon.db.settings.debug end
         Addon.db.settings.debug = enabled
         Addon:Print("debug logging " .. (enabled and "enabled" or "disabled"))
+        if enabled then
+            for _, event in ipairs({ "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_FAILED",
+                "UNIT_SPELLCAST_FAILED_QUIET", "UNIT_SPELLCAST_INTERRUPTED" }) do
+                if not Addon.registered[event] then Addon:Print("spellcast event unavailable: " .. event) end
+            end
+        end
     elseif input == L["reset"] .. " " .. L["session"] then
         Addon:SendMessage(ns.Events.Session.Reset)
         print(Addon.prefix .. "session ledger cleared")

@@ -27,7 +27,7 @@ local function CreateCheckbox(parent, text, key, y)
 
     checkbox:SetScript("OnClick", function(self)
         Addon.db.settings[key] = self:GetChecked()
-        if (key == "targetBadge" or key == "nameplateBadge") and ns.Badges then
+        if (key == "targetBadge" or key == "nameplateBadge" or key == "allCreatureTypes") and ns.Badges then
             ns.Badges:Refresh()
         end
         if key == "lockboxOpener" and ns.Opener then ns.Opener:Refresh() end
@@ -152,7 +152,7 @@ function Options:Init()
     scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -26, 0)
     local content = CreateFrame("Frame", nil, scroll)
     content:SetPoint("TOPLEFT", scroll, "TOPLEFT", 0, 0)
-    content:SetSize(1, 760)
+    content:SetSize(1, 790)
     scroll:SetScrollChild(content)
     local function ResizeContent(self)
         content:SetWidth(math.max(1, self:GetWidth()))
@@ -184,16 +184,17 @@ function Options:Init()
     local copperCheckbox = CreateCheckbox(content, "Show average pickpocket copper in unit tooltips", "tooltipCopper", -514)
     local itemsCheckbox = CreateCheckbox(content, "Show past pickpocket loot and drop rates in unit tooltips", "tooltipItems", -544)
     local mapCheckbox = CreateCheckbox(content, "Show pickpocket statistics on the world map", "worldMap", -574)
+    local allTypesCheckbox = CreateCheckbox(content, "Treat unknown NPCs of all creature types as possible marks", "allCreatureTypes", -604)
     CreateLabel(content, "Utilities", "GameFontNormal",
-        "TOPLEFT", content, "TOPLEFT", 28, -622)
-    local openerCheckbox = CreateCheckbox(content, "Show lockbox and junkbox opener", "lockboxOpener", -642)
+        "TOPLEFT", content, "TOPLEFT", 28, -652)
+    local openerCheckbox = CreateCheckbox(content, "Show lockbox and junkbox opener", "lockboxOpener", -672)
 
     CreateLabel(content, "Data", "GameFontNormal",
-        "TOPLEFT", content, "TOPLEFT", 28, -688)
-    CreateButton(content, "Reset Session", 28, -708, function()
+        "TOPLEFT", content, "TOPLEFT", 28, -718)
+    CreateButton(content, "Reset Session", 28, -738, function()
         StaticPopup_Show(SESSION_RESET)
     end)
-    CreateButton(content, "Clear History", 230, -708, function()
+    CreateButton(content, "Clear History", 230, -738, function()
         StaticPopup_Show(HISTORY_RESET)
     end)
 
@@ -212,6 +213,7 @@ function Options:Init()
         copperCheckbox:SetChecked(Addon.db.settings.tooltipCopper)
         itemsCheckbox:SetChecked(Addon.db.settings.tooltipItems)
         mapCheckbox:SetChecked(Addon.db.settings.worldMap)
+        allTypesCheckbox:SetChecked(Addon.db.settings.allCreatureTypes)
         openerCheckbox:SetChecked(Addon.db.settings.lockboxOpener)
     end)
 
