@@ -32,6 +32,7 @@ local function CreateCheckbox(parent, text, key, y)
         end
         if key == "lockboxOpener" and ns.Opener then ns.Opener:Refresh() end
         if key == "worldMap" and ns.Map then ns.Map:Refresh() end
+        if key == "minimapButton" and ns.UI then ns.UI:RefreshMinimapButton() end
     end)
     return checkbox
 end
@@ -51,9 +52,9 @@ local function ChoiceLabel(choices, selectedValue)
 end
 
 local function CreateDropdown(parent, text, key, choices, y)
-    CreateLabel(parent, text, "GameFontHighlight", "TOPLEFT", parent, "TOPLEFT", 28, y)
+    local label = CreateLabel(parent, text, "GameFontHighlight", "TOPLEFT", parent, "TOPLEFT", 28, y)
     local dropdown = CreateFrame("Frame", nil, parent, "UIDropDownMenuTemplate")
-    dropdown:SetPoint("TOPLEFT", parent, "TOPLEFT", 145, y + 6)
+    dropdown:SetPoint("TOPLEFT", parent, "TOPLEFT", 185, y + 6)
     UIDropDownMenu_SetWidth(dropdown, 120)
     UIDropDownMenu_Initialize(dropdown, function(self, level)
         for _, choice in ipairs(choices) do
@@ -71,7 +72,7 @@ local function CreateDropdown(parent, text, key, choices, y)
         end
     end)
     UIDropDownMenu_SetText(dropdown, ChoiceLabel(choices, Addon.db.settings[key]))
-    return dropdown
+    return dropdown, label
 end
 
 local function CreateSlider(parent, name, key, label, minValue, maxValue, y)
@@ -106,6 +107,19 @@ local function CreateButton(parent, text, x, y, onClick)
     button:SetText(text)
     button:SetScript("OnClick", onClick)
     return button
+end
+
+local function SetBadgeOptionsEnabled(enabled, dropdown, label, ...)
+    if enabled then
+        UIDropDownMenu_EnableDropDown(dropdown)
+    else
+        UIDropDownMenu_DisableDropDown(dropdown)
+    end
+    label:SetAlpha(enabled and 1 or 0.5)
+    for _, slider in ipairs({...}) do
+        slider:SetEnabled(enabled)
+        slider:SetAlpha(enabled and 1 or 0.5)
+    end
 end
 
 local function RegisterDialogs()
@@ -152,7 +166,7 @@ function Options:Init()
     scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -26, 0)
     local content = CreateFrame("Frame", nil, scroll)
     content:SetPoint("TOPLEFT", scroll, "TOPLEFT", 0, 0)
-    content:SetSize(1, 790)
+    content:SetSize(1, 820)
     scroll:SetScrollChild(content)
     local function ResizeContent(self)
         content:SetWidth(math.max(1, self:GetWidth()))
@@ -171,32 +185,42 @@ function Options:Init()
         "TOPLEFT", content, "TOPLEFT", 28, -64)
 
     local tooltipCheckbox = CreateCheckbox(content, "Show pickpocket status in unit tooltips", "tooltip", -86)
-    local targetBadgeCheckbox = CreateCheckbox(content, "Show target-frame pickpocket badge", "targetBadge", -116)
-    local targetPosition = CreateDropdown(content, "Target-frame badge anchor", "targetBadgePosition", DIRECTIONS, -146)
-    local targetIconSize = CreateSlider(content, "ADLTargetBadgeIconSizeSlider", "targetBadgeIconSize", "Target-frame badge size", 8, 32, -188)
-    local targetHorizontalOffset = CreateSlider(content, "ADLTargetBadgeHorizontalOffsetSlider", "targetBadgeHorizontalOffset", "Target-frame badge horizontal offset", -32, 32, -232)
-    local targetVerticalOffset = CreateSlider(content, "ADLTargetBadgeVerticalOffsetSlider", "targetBadgeVerticalOffset", "Target-frame badge vertical offset", -32, 32, -266)
+    local targetBadgeCheckbox = CreateCheckbox(content, "Show target frame pickpocket badge", "targetBadge", -116)
+    local targetPosition, targetPositionLabel = CreateDropdown(content, "Badge anchor", "targetBadgePosition", DIRECTIONS, -146)
+    local targetIconSize = CreateSlider(content, "ADLTargetBadgeIconSizeSlider", "targetBadgeIconSize", "Badge size", 8, 32, -188)
+    local targetHorizontalOffset = CreateSlider(content, "ADLTargetBadgeHorizontalOffsetSlider", "targetBadgeHorizontalOffset", "Horizontal offset", -32, 32, -232)
+    local targetVerticalOffset = CreateSlider(content, "ADLTargetBadgeVerticalOffsetSlider", "targetBadgeVerticalOffset", "Vertical offset", -32, 32, -266)
     local nameplateBadgeCheckbox = CreateCheckbox(content, "Show nameplate pickpocket badges", "nameplateBadge", -314)
-    local nameplatePosition = CreateDropdown(content, "Nameplate badge anchor", "nameplateBadgePosition", DIRECTIONS, -344)
-    local nameplateIconSize = CreateSlider(content, "ADLNameplateBadgeIconSizeSlider", "nameplateBadgeIconSize", "Nameplate badge size", 8, 32, -386)
-    local nameplateHorizontalOffset = CreateSlider(content, "ADLNameplateBadgeHorizontalOffsetSlider", "nameplateBadgeHorizontalOffset", "Nameplate badge horizontal offset", -32, 32, -430)
-    local nameplateVerticalOffset = CreateSlider(content, "ADLNameplateBadgeVerticalOffsetSlider", "nameplateBadgeVerticalOffset", "Nameplate badge vertical offset", -32, 32, -464)
+    local nameplatePosition, nameplatePositionLabel = CreateDropdown(content, "Badge anchor", "nameplateBadgePosition", DIRECTIONS, -344)
+    local nameplateIconSize = CreateSlider(content, "ADLNameplateBadgeIconSizeSlider", "nameplateBadgeIconSize", "Badge size", 8, 32, -386)
+    local nameplateHorizontalOffset = CreateSlider(content, "ADLNameplateBadgeHorizontalOffsetSlider", "nameplateBadgeHorizontalOffset", "Horizontal offset", -32, 32, -430)
+    local nameplateVerticalOffset = CreateSlider(content, "ADLNameplateBadgeVerticalOffsetSlider", "nameplateBadgeVerticalOffset", "Vertical offset", -32, 32, -464)
     local copperCheckbox = CreateCheckbox(content, "Show average pickpocket copper in unit tooltips", "tooltipCopper", -514)
     local itemsCheckbox = CreateCheckbox(content, "Show past pickpocket loot and drop rates in unit tooltips", "tooltipItems", -544)
     local mapCheckbox = CreateCheckbox(content, "Show pickpocket statistics on the world map", "worldMap", -574)
     local allTypesCheckbox = CreateCheckbox(content, "Treat unknown NPCs of all creature types as possible marks", "allCreatureTypes", -604)
+    local minimapCheckbox = CreateCheckbox(content, "Show minimap button", "minimapButton", -634)
     CreateLabel(content, "Utilities", "GameFontNormal",
-        "TOPLEFT", content, "TOPLEFT", 28, -652)
-    local openerCheckbox = CreateCheckbox(content, "Show lockbox and junkbox opener", "lockboxOpener", -672)
+        "TOPLEFT", content, "TOPLEFT", 28, -682)
+    local openerCheckbox = CreateCheckbox(content, "Show lockbox and junkbox opener", "lockboxOpener", -702)
 
     CreateLabel(content, "Data", "GameFontNormal",
-        "TOPLEFT", content, "TOPLEFT", 28, -718)
-    CreateButton(content, "Reset Session", 28, -738, function()
+        "TOPLEFT", content, "TOPLEFT", 28, -748)
+    CreateButton(content, "Reset Session", 28, -768, function()
         StaticPopup_Show(SESSION_RESET)
     end)
-    CreateButton(content, "Clear History", 230, -738, function()
+    CreateButton(content, "Clear History", 230, -768, function()
         StaticPopup_Show(HISTORY_RESET)
     end)
+
+    local function UpdateBadgeOptions()
+        SetBadgeOptionsEnabled(Addon.db.settings.targetBadge, targetPosition, targetPositionLabel,
+            targetIconSize, targetHorizontalOffset, targetVerticalOffset)
+        SetBadgeOptionsEnabled(Addon.db.settings.nameplateBadge, nameplatePosition, nameplatePositionLabel,
+            nameplateIconSize, nameplateHorizontalOffset, nameplateVerticalOffset)
+    end
+    targetBadgeCheckbox:HookScript("OnClick", UpdateBadgeOptions)
+    nameplateBadgeCheckbox:HookScript("OnClick", UpdateBadgeOptions)
 
     panel:SetScript("OnShow", function()
         tooltipCheckbox:SetChecked(Addon.db.settings.tooltip)
@@ -215,6 +239,8 @@ function Options:Init()
         mapCheckbox:SetChecked(Addon.db.settings.worldMap)
         allTypesCheckbox:SetChecked(Addon.db.settings.allCreatureTypes)
         openerCheckbox:SetChecked(Addon.db.settings.lockboxOpener)
+        minimapCheckbox:SetChecked(ns.UI and ns.UI:IsMinimapButtonEnabled())
+        UpdateBadgeOptions()
     end)
 
     local category = Settings.RegisterCanvasLayoutCategory(panel, panel.name)

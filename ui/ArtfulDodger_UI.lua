@@ -346,23 +346,52 @@ end
 
 local minimapButton
 
+local function MinimapButtonAngle()
+    local position = Addon.db.settings.ledgerButtonPosition
+    if type(position) == "table" then
+        if type(position.angle) == "number" then return position.angle end
+        if type(position.x) == "number" and type(position.y) == "number"
+            and (position.x ~= 0 or position.y ~= 0) then
+            position.angle = math.atan2(position.y, position.x)
+            return position.angle
+        end
+    end
+    return math.rad(135)
+end
+
+local function PositionMinimapButton()
+    if not minimapButton or minimapButton:GetParent() ~= Minimap then return end
+    local angle = MinimapButtonAngle()
+    local x, y = math.cos(angle), math.sin(angle)
+    if type(GetMinimapShape) == "function" and GetMinimapShape() == "SQUARE" then
+        local scale = math.max(math.abs(x), math.abs(y))
+        x, y = x / scale, y / scale
+    end
+    minimapButton:ClearAllPoints()
+    minimapButton:SetPoint("CENTER", Minimap, "CENTER",
+        x * (Minimap:GetWidth() / 2 + 5), y * (Minimap:GetHeight() / 2 + 5))
+end
+
+function UI:IsMinimapButtonEnabled()
+    local setting = Addon.db.settings.minimapButton
+    if setting ~= nil then return setting end
+    -- Preserve the previous default until the user chooses a setting, including late-loaded minimap addons.
+    local isAddOnLoaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or _G.IsAddOnLoaded
+    return not rawget(_G, "AddonCompartmentFrame")
+        or (isAddOnLoaded and isAddOnLoaded("EllesmereUIMinimap")) or false
+end
+
 local function CreateMinimapButton()
     if minimapButton or not Minimap then return end
-    local isAddOnLoaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or _G.IsAddOnLoaded
-    if rawget(_G, "AddonCompartmentFrame")
-        and not (isAddOnLoaded and isAddOnLoaded("EllesmereUIMinimap")) then return end
 
     local button = CreateFrame("Button", "ArtfulDodgerMinimapButton", Minimap)
     minimapButton = button
     button:SetSize(24, 24)
-    button:SetPoint("BOTTOMRIGHT", Minimap, "TOPLEFT", 0, 0)
     button:SetFrameStrata("HIGH")
-    button:SetMovable(true)
-    button:SetClampedToScreen(true)
     button:RegisterForDrag("RightButton")
     button:RegisterForClicks("LeftButtonUp")
-    button:SetNormalTexture("Interface\\Icons\\INV_Misc_Coin_01")
-    local icon = button:GetNormalTexture()
+    local icon = button:CreateTexture(nil, "ARTWORK")
+    icon:SetTexture("Interface\\Icons\\INV_Misc_Coin_01")
     button.icon = icon
     icon:SetSize(20, 20)
     icon:ClearAllPoints()
@@ -380,29 +409,31 @@ local function CreateMinimapButton()
     borderMask:SetAllPoints(border)
     border:AddMaskTexture(borderMask)
     button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
-    button:SetPushedTexture("Interface\\Buttons\\UI-Quickslot-Depress")
 
-    local position = Addon.db.settings.ledgerButtonPosition
-    if type(position) == "table" and type(position.x) == "number"
-        and type(position.y) == "number" then
-        button:ClearAllPoints()
-        button:SetPoint("CENTER", Minimap, "CENTER", position.x, position.y)
-    end
+    PositionMinimapButton()
+    Minimap:HookScript("OnSizeChanged", PositionMinimapButton)
     button:SetScript("OnDragStart", function(self)
-        if self:GetParent() == Minimap then self:StartMoving() end
+        if self:GetParent() ~= Minimap then return end
+        self:SetScript("OnUpdate", function(self)
+            if self:GetParent() ~= Minimap then
+                self:SetScript("OnUpdate", nil)
+                return
+            end
+            local minimapX, minimapY = Minimap:GetCenter()
+            if not minimapX or not minimapY then return end
+            local cursorX, cursorY = GetCursorPosition()
+            local scale = Minimap:GetEffectiveScale()
+            local x, y = cursorX / scale - minimapX, cursorY / scale - minimapY
+            if x == 0 and y == 0 then return end
+            local position = Addon.db.settings.ledgerButtonPosition
+            if type(position) ~= "table" then position = {} end
+            position.angle = math.atan2(y, x)
+            Addon.db.settings.ledgerButtonPosition = position
+            PositionMinimapButton()
+        end)
     end)
     button:SetScript("OnDragStop", function(self)
-        if self:GetParent() ~= Minimap then return end
-        self:StopMovingOrSizing()
-        local buttonX, buttonY = self:GetCenter()
-        local minimapX, minimapY = Minimap:GetCenter()
-        local savedPosition = Addon.db.settings.ledgerButtonPosition
-        if type(savedPosition) ~= "table" then savedPosition = {} end
-        savedPosition.x = buttonX - minimapX
-        savedPosition.y = buttonY - minimapY
-        Addon.db.settings.ledgerButtonPosition = savedPosition
-        self:ClearAllPoints()
-        self:SetPoint("CENTER", Minimap, "CENTER", savedPosition.x, savedPosition.y)
+        self:SetScript("OnUpdate", nil)
     end)
     button:SetScript("OnClick", function() UI:Toggle() end)
     button:SetScript("OnEnter", function(self)
@@ -417,6 +448,18 @@ local function CreateMinimapButton()
     button:SetScript("OnLeave", function() GameTooltip:Hide() end)
 end
 
+function UI:RefreshMinimapButton()
+    if self:IsMinimapButtonEnabled() then
+        CreateMinimapButton()
+        if minimapButton then
+            PositionMinimapButton()
+            minimapButton:Show()
+        end
+    elseif minimapButton then
+        minimapButton:Hide()
+    end
+end
+
 function UI:Init()
     Addon:RegisterMessage(ns.Events.UI.Toggle, self, "Toggle")
     Addon:RegisterMessage(ns.Events.Loot.PickRecorded, self, "QueueRefreshIfShown")
@@ -424,13 +467,13 @@ function UI:Init()
     Addon:RegisterMessage(ns.Events.History.AttemptRecorded, self, "QueueRefreshIfShown")
     Addon:RegisterMessage(ns.Events.Session.Reset, self, "RefreshIfShown")
     Addon:RegisterMessage(ns.Events.History.Reset, self, "RefreshIfShown")
-    CreateMinimapButton()
+    self:RefreshMinimapButton()
     local listener = CreateFrame("Frame")
     listener:RegisterEvent("PLAYER_LOGIN")
     listener:RegisterEvent("ADDON_LOADED")
     listener:SetScript("OnEvent", function(_, event, name)
         if event == "PLAYER_LOGIN" or name == "EllesmereUIMinimap" then
-            CreateMinimapButton()
+            UI:RefreshMinimapButton()
         end
     end)
 end

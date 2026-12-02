@@ -38,11 +38,12 @@ The extracted folder should be named `TheArtfulDodgersLedger` and contain `TheAr
 | `/adl reset session` | Reset current-session statistics. |
 | `/adl reset history` | Clear all recorded history and reset the session. |
 
-The main window can also be opened or closed from **The Artful Dodger's Ledger** entry in the AddOn Compartment, or from the minimap button on clients without an AddOn Compartment. With EllesmereUI's minimap enabled, the button is also available in its addon button group.
+The main window can also be opened or closed from **The Artful Dodger's Ledger** entry in the AddOn Compartment or from its optional minimap button.
 
 Display options are available under **Settings > AddOns > The Artful Dodger's Ledger**. The addon only activates for Rogue characters; supported client versions are listed in the TOC.
 
 Badge positions default to Auto for new installations. Auto follows known default UI elements and falls back to the frame when those elements are unavailable. Existing position settings are preserved, and Auto can be selected in the display options.
+
 EllesmereUI target frames and nameplates are supported; use the badge position and offset settings to adjust their placement.
 
 ## Mark census
