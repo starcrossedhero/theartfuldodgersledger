@@ -59,7 +59,11 @@ local function OnUnitTooltip(tooltip, data)
 
         local pocketStatus
         if state == "cooldown" then
-            pocketStatus = TIP_REFRESH:format(FormatRemaining(remaining))
+            if unit and ns.UnitBool(UnitIsDeadOrGhost, unit) == true then
+                pocketStatus = TIP_ROBBED
+            else
+                pocketStatus = TIP_REFRESH:format(FormatRemaining(remaining))
+            end
         elseif state == "robbed" then
             pocketStatus = TIP_ROBBED
         elseif state == "pocketless" then

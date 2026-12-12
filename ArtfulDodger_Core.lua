@@ -254,6 +254,7 @@ local function UnitBool(fn, ...)
     if not ok or type(value) ~= "boolean" or IsSecretValue(value) then return nil end
     return value
 end
+ns.UnitBool = UnitBool
 
 local function IsNPCUnit(unit)
     return type(unit) == "string"
