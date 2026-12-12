@@ -1,0 +1,5 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Frame name="ArtfulDodgerDevMapPinTemplate" virtual="true" hidden="true" enableMouseMotion="true" mixin="ArtfulDodgerDevMapPinMixin">
+        <Size x="30" y="30" />
+    </Frame>
+</Ui>

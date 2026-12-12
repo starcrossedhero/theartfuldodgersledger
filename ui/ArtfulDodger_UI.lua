@@ -1,9 +1,11 @@
 local addonName, ns = ...
 local Addon = ns.Addon
 if not Addon then
-    _G.ArtfulDodger_OnCompartmentClick = function() end
-    _G.ArtfulDodger_OnCompartmentEnter = function() end
-    _G.ArtfulDodger_OnCompartmentLeave = function() end
+    if ns.devBlocked then return end
+    local prefix = addonName == "TheArtfulDodgersLedgerDev" and "ArtfulDodgerDev" or "ArtfulDodger"
+    _G[prefix .. "_OnCompartmentClick"] = function() end
+    _G[prefix .. "_OnCompartmentEnter"] = function() end
+    _G[prefix .. "_OnCompartmentLeave"] = function() end
     return
 end
 
@@ -438,7 +440,7 @@ local function CreateMinimapButton()
     button:SetScript("OnClick", function() UI:Toggle() end)
     button:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText("The Artful Dodger's Ledger", 1, 1, 1)
+        GameTooltip:SetText(Addon.title, 1, 1, 1)
         GameTooltip:AddLine("Click to open", 1, 1, 1)
         if self:GetParent() == Minimap then
             GameTooltip:AddLine("Right-click and drag to move", 1, 1, 1)
@@ -496,7 +498,7 @@ function UI:Create()
 
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", 14, -12)
-    title:SetText("The Artful Dodger's Ledger")
+    title:SetText(Addon.title)
 
     CreateFrame("Button", nil, f, "UIPanelCloseButton"):SetPoint("TOPRIGHT", -2, -2)
 
@@ -895,11 +897,12 @@ function UI:Toggle()
 end
 
 -- addon compartment (replaces LibDataBroker + LibDBIcon)
-function _G.ArtfulDodger_OnCompartmentClick()  ns.UI:Toggle() end
-function _G.ArtfulDodger_OnCompartmentEnter(_, button)
+local compartmentPrefix = Addon.isDev and "ArtfulDodgerDev" or "ArtfulDodger"
+_G[compartmentPrefix .. "_OnCompartmentClick"] = function() ns.UI:Toggle() end
+_G[compartmentPrefix .. "_OnCompartmentEnter"] = function(_, button)
     GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
-    GameTooltip:SetText("The Artful Dodger's Ledger")
+    GameTooltip:SetText(Addon.title)
     GameTooltip:AddLine("Click to open", 1, 1, 1)
     GameTooltip:Show()
 end
-function _G.ArtfulDodger_OnCompartmentLeave() GameTooltip:Hide() end
+_G[compartmentPrefix .. "_OnCompartmentLeave"] = function() GameTooltip:Hide() end

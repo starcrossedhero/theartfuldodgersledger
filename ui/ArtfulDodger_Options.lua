@@ -159,7 +159,7 @@ function Options:Init()
     RegisterDialogs()
 
     local panel = CreateFrame("Frame")
-    panel.name = "The Artful Dodger's Ledger"
+    panel.name = Addon.title
 
     local scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, 0)

@@ -4,15 +4,19 @@
 --==============================================================
 local addonName, ns = ...
 
+if ns.devBlocked then return end
 if select(3, UnitClass("player")) ~= 4 then return end   -- rogues only
 
 local Addon = {}
 ns.Addon = Addon
 Addon.addonName = addonName
+Addon.isDev = addonName == "TheArtfulDodgersLedgerDev"
+Addon.title = "The Artful Dodger's Ledger" .. (Addon.isDev and " [DEV]" or "")
+Addon.databaseName = Addon.isDev and "ArtfulDodgerDevDB" or "ArtfulDodgerDB"
 local getAddOnMetadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or rawget(_G, "GetAddOnMetadata")
 Addon.version = (getAddOnMetadata and getAddOnMetadata(addonName, "Version")) or "unknown"
 if Addon.version:match("^@project%-version@$") then Addon.version = "development" end
-Addon.prefix = "|cff69ccf0ADL|r "
+Addon.prefix = Addon.isDev and "|cffff9900ADL DEV|r " or "|cff69ccf0ADL|r "
 
 function Addon:Print(...)
     local p = {}
@@ -438,34 +442,36 @@ end)
 frame:RegisterEvent("ADDON_LOADED")
 
 function Addon:Initialize()
-    if type(ArtfulDodgerDB) == "table" and ArtfulDodgerDB.version == 1 then
-        ArtfulDodgerDB.version = 2
-        ArtfulDodgerDB.containers = {}
+    local db = _G[self.databaseName]
+    if type(db) == "table" and db.version == 1 then
+        db.version = 2
+        db.containers = {}
     end
-    if type(ArtfulDodgerDB) == "table" and ArtfulDodgerDB.version == 2 then
-        ArtfulDodgerDB.version = 3
+    if type(db) == "table" and db.version == 2 then
+        db.version = 3
     end
-    if type(ArtfulDodgerDB) == "table" and ArtfulDodgerDB.version == 3 then
-        local totals = ArtfulDodgerDB.totals
+    if type(db) == "table" and db.version == 3 then
+        local totals = db.totals
         if type(totals) == "table" then
             totals.pocketless = tonumber(totals.pocketless) or tonumber(totals.barren) or 0
             totals.barren = nil
         end
-        for _, row in pairs(ArtfulDodgerDB.npcs or {}) do
+        for _, row in pairs(db.npcs or {}) do
             if type(row) == "table" then
                 if row.pocketless == nil then row.pocketless = row.barren end
                 row.barren = nil
             end
         end
-        ArtfulDodgerDB.version = DB_VERSION
+        db.version = DB_VERSION
     end
-    if type(ArtfulDodgerDB) ~= "table" or ArtfulDodgerDB.version ~= DB_VERSION then
-        if type(ArtfulDodgerDB) == "table" and next(ArtfulDodgerDB) ~= nil then
+    if type(db) ~= "table" or db.version ~= DB_VERSION then
+        if type(db) == "table" and next(db) ~= nil then
             self:Print("discarding database from an older schema")
         end
-        ArtfulDodgerDB = NewDB()
+        db = NewDB()
+        _G[self.databaseName] = db
     end
-    self.db = ArtfulDodgerDB
+    self.db = db
 
     self.db.settings = self.db.settings or {}
     if self.db.settings.debug == nil then self.db.settings.debug = false end

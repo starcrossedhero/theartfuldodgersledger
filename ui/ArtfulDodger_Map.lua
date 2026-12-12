@@ -5,7 +5,7 @@ if not Addon then return end
 local Map = {}
 ns.Map = Map
 
-local PIN_TEMPLATE = "ArtfulDodgerMapPinTemplate"
+local PIN_TEMPLATE = Addon.isDev and "ArtfulDodgerDevMapPinTemplate" or "ArtfulDodgerMapPinTemplate"
 local provider
 local refreshPending = false
 local refreshGeneration = 0
@@ -270,7 +270,7 @@ function PinMixin:OnMouseLeave()
     GameTooltip:Hide()
 end
 
-_G.ArtfulDodgerMapPinMixin = PinMixin
+_G[Addon.isDev and "ArtfulDodgerDevMapPinMixin" or "ArtfulDodgerMapPinMixin"] = PinMixin
 
 local ProviderMixin = CreateFromMixins(MapCanvasDataProviderMixin)
 function ProviderMixin:OnAdded(mapCanvas)

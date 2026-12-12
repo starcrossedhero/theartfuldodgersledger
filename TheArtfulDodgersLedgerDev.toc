@@ -1,0 +1,24 @@
+## Interface: 120105, 16001, 11509
+## Title: The Artful Dodger's Ledger [DEV]
+## Notes: Development build; tracks separate testing data
+## IconTexture: Interface\Icons\INV_Misc_Coin_01
+## SavedVariables: ArtfulDodgerDevDB
+## Author: starcrossedhero
+## Version: development
+## AddonCompartmentFunc: ArtfulDodgerDev_OnCompartmentClick
+## AddonCompartmentFuncOnEnter: ArtfulDodgerDev_OnCompartmentEnter
+## AddonCompartmentFuncOnLeave: ArtfulDodgerDev_OnCompartmentLeave
+
+ArtfulDodger_DevGuard.lua
+ArtfulDodger_Containers.lua
+data\ArtfulDodger_MarkCensus.lua
+ArtfulDodger_Core.lua
+ArtfulDodger_Tooltips.lua
+ArtfulDodger_Stats.lua
+ui\ArtfulDodger_UI.lua
+ui\ArtfulDodger_Map.lua
+ui\ArtfulDodger_DevMap.xml
+ArtfulDodger_Commands.lua
+ui\ArtfulDodger_Badges.lua
+ui\ArtfulDodger_Opener.lua
+ui\ArtfulDodger_Options.lua
