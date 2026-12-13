@@ -14,13 +14,20 @@ local MAP_PICKS = "Pockets Lifted"
 local MAP_GAINS = "Ill-Gotten Gains"
 local MAP_PURSE = "Typical Purse"
 local MAP_ITEMS = "Possible Take"
+local MIN_MAP_COORDINATE, MAX_MAP_COORDINATE = 0, 1
+local MAX_MAP_ANCESTORS = 100
+local MAX_TOOLTIP_ITEMS = 3
+local PIN_SIZE = 30
+local PIN_ICON_SIZE = 24
 local PIN_GAP = 4
+local PIN_OVERLAP_TOLERANCE = 1e-10
 
 local function LayoutPins(mapCanvas)
     local canvas = mapCanvas:GetCanvas()
     local width, height = canvas:GetWidth(), canvas:GetHeight()
     local canvasScale = mapCanvas:GetCanvasScale()
-    if not width or not height or width <= 0 or height <= 0 or not canvasScale or canvasScale <= 0 then return end
+    if not width or not height or not canvasScale then return end
+    if width <= 0 or height <= 0 or canvasScale <= 0 then return end
 
     local pins = {}
     for pin in mapCanvas:EnumeratePinsByTemplate(PIN_TEMPLATE) do
@@ -40,8 +47,8 @@ local function LayoutPins(mapCanvas)
     for _, pin in ipairs(pins) do
         local halfWidth = (pin:GetWidth() * pin:GetScale() + PIN_GAP / canvasScale) / (2 * width)
         local halfHeight = (pin:GetHeight() * pin:GetScale() + PIN_GAP / canvasScale) / (2 * height)
-        local minX, maxX = halfWidth, 1 - halfWidth
-        local minY, maxY = halfHeight, 1 - halfHeight
+        local minX, maxX = halfWidth, MAX_MAP_COORDINATE - halfWidth
+        local minY, maxY = halfHeight, MAX_MAP_COORDINATE - halfHeight
         if minX <= maxX and minY <= maxY then
             local originalX = math.max(minX, math.min(maxX, pin.locationX))
             local originalY = math.max(minY, math.min(maxY, pin.locationY))
@@ -52,8 +59,8 @@ local function LayoutPins(mapCanvas)
                 xs[#xs + 1] = other.x + other.halfWidth + halfWidth
                 ys[#ys + 1] = other.y - other.halfHeight - halfHeight
                 ys[#ys + 1] = other.y + other.halfHeight + halfHeight
-                if math.abs(originalX - other.x) < halfWidth + other.halfWidth - 1e-10
-                    and math.abs(originalY - other.y) < halfHeight + other.halfHeight - 1e-10 then
+                if math.abs(originalX - other.x) < halfWidth + other.halfWidth - PIN_OVERLAP_TOLERANCE
+                    and math.abs(originalY - other.y) < halfHeight + other.halfHeight - PIN_OVERLAP_TOLERANCE then
                     overlaps = true
                 end
             end
@@ -69,8 +76,8 @@ local function LayoutPins(mapCanvas)
                                 if not bestDistance or distance < bestDistance then
                                     local available = true
                                     for _, other in ipairs(placed) do
-                                        if math.abs(x - other.x) < halfWidth + other.halfWidth - 1e-10
-                                            and math.abs(y - other.y) < halfHeight + other.halfHeight - 1e-10 then
+                                        if math.abs(x - other.x) < halfWidth + other.halfWidth - PIN_OVERLAP_TOLERANCE
+                                            and math.abs(y - other.y) < halfHeight + other.halfHeight - PIN_OVERLAP_TOLERANCE then
                                             available = false
                                             break
                                         end
@@ -90,19 +97,31 @@ local function LayoutPins(mapCanvas)
     end
 end
 
-local function LocationPosition(location, sourceMapID, targetMapID)
-    local x, y = tonumber(location.positionX), tonumber(location.positionY)
-    if not x or not y or x < 0 or x > 1 or y < 0 or y > 1 then return end
-    if sourceMapID == targetMapID then return x, y end
-
+local function MapProjection(sourceMapID, targetMapID)
+    if sourceMapID == targetMapID then
+        return MIN_MAP_COORDINATE, MAX_MAP_COORDINATE, MIN_MAP_COORDINATE, MAX_MAP_COORDINATE
+    end
     if not (C_Map and type(C_Map.GetMapRectOnMap) == "function") then return end
     local ok, left, right, top, bottom = pcall(C_Map.GetMapRectOnMap, sourceMapID, targetMapID)
-    if not ok or not left or not right or not top or not bottom
-        or right <= left or bottom <= top then return end
+    if not ok or not left or not right or not top or not bottom then return end
+    if right <= left or bottom <= top then return end
+    local outsideTarget = right < MIN_MAP_COORDINATE or left > MAX_MAP_COORDINATE
+        or bottom < MIN_MAP_COORDINATE or top > MAX_MAP_COORDINATE
+    if outsideTarget then return end
+    return left, right, top, bottom
+end
 
+local function LocationPosition(location, left, right, top, bottom)
+    local x, y = tonumber(location.positionX), tonumber(location.positionY)
+    if not x or not y then return end
+    local outsideSource = x < MIN_MAP_COORDINATE or x > MAX_MAP_COORDINATE
+        or y < MIN_MAP_COORDINATE or y > MAX_MAP_COORDINATE
+    if outsideSource then return end
     x = left + (right - left) * x
     y = top + (bottom - top) * y
-    if x < 0 or x > 1 or y < 0 or y > 1 then return end
+    local outsideTarget = x < MIN_MAP_COORDINATE or x > MAX_MAP_COORDINATE
+        or y < MIN_MAP_COORDINATE or y > MAX_MAP_COORDINATE
+    if outsideTarget then return end
     return x, y
 end
 
@@ -120,7 +139,7 @@ end
 local function ChildMapOnTarget(sourceMapID, targetMapID, mapInfoCache)
     if sourceMapID == targetMapID then return end
     local currentMapID = sourceMapID
-    for _ = 1, 100 do
+    for _ = 1, MAX_MAP_ANCESTORS do
         local info = MapInfo(currentMapID, mapInfoCache)
         local parentMapID = info and tonumber(info.parentMapID)
         if not parentMapID or parentMapID <= 0 or parentMapID == currentMapID then return end
@@ -204,7 +223,7 @@ local function ShowLocationTooltip(pin)
     end)
     if #items > 0 then
         GameTooltip:AddLine(indent .. MAP_ITEMS .. ":", 0.9, 0.82, 0.45)
-        for index = 1, math.min(3, #items) do
+        for index = 1, math.min(MAX_TOOLTIP_ITEMS, #items) do
             local item = items[index]
             local detail = "x" .. tostring(item.quantity)
             if item.rate then detail = detail .. (" (%.1f%%)"):format(item.rate) end
@@ -224,14 +243,14 @@ local function ApplyRoundMask(frame, texture)
 end
 
 function PinMixin:OnLoad()
-    self:SetSize(30, 30)
+    self:SetSize(PIN_SIZE, PIN_SIZE)
     self:UseFrameLevelType("PIN_FRAME_LEVEL_TOPMOST")
     self.MarkerBackground = self:CreateTexture(nil, "ARTWORK")
     self.MarkerBackground:SetAllPoints(self)
     self.MarkerBackground:SetColorTexture(0.05, 0.05, 0.05, 0.9)
     self.MarkerBackgroundMask = ApplyRoundMask(self, self.MarkerBackground)
     self.Texture = self:CreateTexture(nil, "OVERLAY", nil, 7)
-    self.Texture:SetSize(24, 24)
+    self.Texture:SetSize(PIN_ICON_SIZE, PIN_ICON_SIZE)
     self.Texture:SetPoint("CENTER", self, "CENTER")
     self.TextureMask = ApplyRoundMask(self, self.Texture)
     self.Count = self:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -308,27 +327,34 @@ function ProviderMixin:RefreshAllData()
     for mapKey, zones in pairs(Addon.db.locations or {}) do
         local sourceMapID = tonumber(mapKey)
         if sourceMapID and sourceMapID > 0 and type(zones) == "table" then
-            for _, subzones in pairs(zones) do
-                if type(subzones) == "table" then
-                    for _, location in pairs(subzones) do
-                        if type(location) == "table" and (tonumber(location.positionSamples) or 0) > 0 then
-                            local x, y = LocationPosition(location, sourceMapID, targetMapID)
-                            if x and y then
-                                local groupMapID = ChildMapOnTarget(sourceMapID, targetMapID, mapInfoCache)
-                                if groupMapID then
-                                    local info = MapInfo(groupMapID, mapInfoCache)
-                                    local groupName = info and info.name or location.zone or tostring(groupMapID)
-                                    local aggregate = aggregates[groupMapID]
-                                    if not aggregate then
-                                        aggregate = NewLocationAggregate(groupMapID, groupName)
-                                        aggregates[groupMapID] = aggregate
+            local left, right, top, bottom = MapProjection(sourceMapID, targetMapID)
+            if left then
+                local groupMapID, groupResolved
+                for _, subzones in pairs(zones) do
+                    if type(subzones) == "table" then
+                        for _, location in pairs(subzones) do
+                            if type(location) == "table" and (tonumber(location.positionSamples) or 0) > 0 then
+                                local x, y = LocationPosition(location, left, right, top, bottom)
+                                if x and y then
+                                    if not groupResolved then
+                                        groupMapID = ChildMapOnTarget(sourceMapID, targetMapID, mapInfoCache)
+                                        groupResolved = true
                                     end
-                                    AddToAggregate(aggregate, location, x, y)
-                                else
-                                    local pin = self:GetMap():AcquirePin(PIN_TEMPLATE, location)
-                                    pin.locationX, pin.locationY = x, y
-                                    pin:SetPosition(x, y)
-                                    pin:Show()
+                                    if groupMapID then
+                                        local info = MapInfo(groupMapID, mapInfoCache)
+                                        local groupName = info and info.name or location.zone or tostring(groupMapID)
+                                        local aggregate = aggregates[groupMapID]
+                                        if not aggregate then
+                                            aggregate = NewLocationAggregate(groupMapID, groupName)
+                                            aggregates[groupMapID] = aggregate
+                                        end
+                                        AddToAggregate(aggregate, location, x, y)
+                                    else
+                                        local pin = self:GetMap():AcquirePin(PIN_TEMPLATE, location)
+                                        pin.locationX, pin.locationY = x, y
+                                        pin:SetPosition(x, y)
+                                        pin:Show()
+                                    end
                                 end
                             end
                         end
