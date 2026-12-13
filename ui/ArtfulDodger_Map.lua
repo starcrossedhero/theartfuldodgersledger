@@ -97,7 +97,8 @@ local function LocationPosition(location, sourceMapID, targetMapID)
 
     if not (C_Map and type(C_Map.GetMapRectOnMap) == "function") then return end
     local ok, left, right, top, bottom = pcall(C_Map.GetMapRectOnMap, sourceMapID, targetMapID)
-    if not ok or not left or not right or not top or not bottom then return end
+    if not ok or not left or not right or not top or not bottom
+        or right <= left or bottom <= top then return end
 
     x = left + (right - left) * x
     y = top + (bottom - top) * y
