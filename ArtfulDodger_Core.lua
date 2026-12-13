@@ -171,6 +171,7 @@ local function NewDB()
             tooltip = true, tooltipCopper = true, tooltipItems = true, worldMap = false,
             lockboxOpener = true, lockboxOpenerPosition = { x = 0, y = 0 },
             targetBadge = true, nameplateBadge = true,
+            allCreatureTypes = false,
             targetBadgePosition = "AUTO", nameplateBadgePosition = "AUTO",
             targetBadgeIconSize = 16, targetBadgePadding = -20,
             nameplateBadgeIconSize = 16, nameplateBadgePadding = -5,
@@ -306,7 +307,8 @@ function Addon:GetPickpocketState(unit, guid)
     if not IsNPCUnit(unit)
         or UnitBool(UnitIsDeadOrGhost, unit) ~= false
         or UnitBool(UnitCanAttack, "player", unit) ~= true
-        or (not knownPickpocketable and MarkCensus[npc] == nil and not IsPickpocketCandidate(unit)) then
+        or (not knownPickpocketable and MarkCensus[npc] == nil
+            and not self.db.settings.allCreatureTypes and not IsPickpocketCandidate(unit)) then
         return nil
     end
     return "likely", nil, nil, knownPickpocketable == true
@@ -325,12 +327,108 @@ function Addon:RegisterEvent(event, unit)
 end
 Addon.RegisterUnitEvent = Addon.RegisterEvent
 
+local function TraceValue(value)
+    if IsSecretValue(value) then return "<secret>" end
+    local valueType = type(value)
+    if valueType == "nil" then return "nil" end
+    if valueType == "string" or valueType == "number" or valueType == "boolean" then
+        return tostring(value)
+    end
+    return "<" .. valueType .. ">"
+end
+
+local function TraceUnit(unit)
+    local guidOK, guid = pcall(UnitGUID, unit)
+    local nameOK, name = pcall(UnitName, unit)
+    return unit .. "GUID=" .. (guidOK and TraceValue(guid) or "<error:" .. TraceValue(guid) .. ">")
+        .. " " .. unit .. "Name=" .. (nameOK and TraceValue(name) or "<error:" .. TraceValue(name) .. ">")
+end
+
+local function TraceLootEvent(event, ...)
+    if not (Addon.db and Addon.db.settings and Addon.db.settings.debug) then return end
+    local isCastSent = event == "UNIT_SPELLCAST_SENT"
+    local isCastResult = event == "UNIT_SPELLCAST_SUCCEEDED" or event == "UNIT_SPELLCAST_FAILED"
+        or event == "UNIT_SPELLCAST_FAILED_QUIET" or event == "UNIT_SPELLCAST_INTERRUPTED"
+    if isCastSent or isCastResult then
+        local spellID
+        if isCastSent then spellID = select(4, ...) else spellID = select(3, ...) end
+        if ReadableNum(spellID) and spellID ~= ClientCompatibility.pickpocketSpellID then return end
+    elseif event ~= "UNIT_LOOT" and event ~= "LOOT_READY" and event ~= "LOOT_OPENED"
+        and event ~= "LOOT_CLOSED" and event ~= "UI_ERROR_MESSAGE" then
+        return
+    end
+
+    local pending = Addon.pending
+    local timestamp = ("t=%.3f"):format(GetTime())
+    local parts = {
+        timestamp, event,
+        "pending=" .. tostring(pending ~= nil),
+        "age=" .. (pending and ("%.3f"):format(GetTime() - pending.at) or "nil"),
+        "pendingGUID=" .. TraceValue(pending and pending.guid),
+        "pendingNPC=" .. TraceValue(pending and pending.npc),
+    }
+    local castDetails
+    if isCastSent then
+        local unit, target, castGUID, spellID = ...
+        castDetails = {
+            "unit=" .. TraceValue(unit), "castTarget=" .. TraceValue(target),
+            "castGUID=" .. TraceValue(castGUID), "spellID=" .. TraceValue(spellID),
+        }
+    elseif isCastResult then
+        local unit, castGUID, spellID = ...
+        castDetails = {
+            "unit=" .. TraceValue(unit), "castGUID=" .. TraceValue(castGUID),
+            "spellID=" .. TraceValue(spellID),
+        }
+    elseif event == "UNIT_LOOT" then
+        local guid, hasLoot = ...
+        parts[#parts + 1] = "guid=" .. TraceValue(guid)
+        parts[#parts + 1] = "hasLoot=" .. TraceValue(hasLoot)
+    elseif event == "LOOT_READY" or event == "LOOT_OPENED" then
+        local autoLoot, isFromItem = ...
+        parts[#parts + 1] = "autoLoot=" .. TraceValue(autoLoot)
+        if event == "LOOT_OPENED" then
+            parts[#parts + 1] = "isFromItem=" .. TraceValue(isFromItem)
+        end
+        local count = GetNumLootItems()
+        parts[#parts + 1] = "slots=" .. TraceValue(count)
+        if ReadableNum(count) then
+            for slot = 1, count do
+                local sources = { GetLootSourceInfo(slot) }
+                local guids = {}
+                for source = 1, #sources, 2 do
+                    guids[#guids + 1] = TraceValue(sources[source])
+                end
+                parts[#parts + 1] = "slot" .. slot .. "Sources=" .. table.concat(guids, ",")
+            end
+        end
+    elseif event == "UI_ERROR_MESSAGE" then
+        local errType, message = ...
+        parts[#parts + 1] = "errorType=" .. TraceValue(errType)
+        parts[#parts + 1] = "message=" .. TraceValue(message)
+    end
+    Addon:Debug(table.concat(parts, " "))
+    if castDetails then Addon:Debug(timestamp, event, table.concat(castDetails, " ")) end
+    if isCastSent or isCastResult or event == "LOOT_READY" or event == "UI_ERROR_MESSAGE" then
+        Addon:Debug(timestamp, event, TraceUnit("target"))
+        Addon:Debug(timestamp, event, TraceUnit("mouseover"))
+    end
+end
+
+local function TraceLootDecision(...)
+    if not (Addon.db and Addon.db.settings and Addon.db.settings.debug) then return end
+    local ok, err = pcall(Addon.Debug, Addon, ("t=%.3f"):format(GetTime()), ...)
+    if not ok then Addon:Print("loot decision trace error: " .. tostring(err)) end
+end
+
 frame:SetScript("OnEvent", function(_, event, ...)
     if event == "ADDON_LOADED" then
         if (...) ~= Addon.addonName then return end
         Addon:Initialize()
         return
     end
+    local traceOK, traceError = pcall(TraceLootEvent, event, ...)
+    if not traceOK then Addon:Print("loot trace error (" .. event .. "): " .. tostring(traceError)) end
     local fn = Addon[event]
     if fn then
         local ok, err = pcall(fn, Addon, ...)
@@ -372,6 +470,7 @@ function Addon:Initialize()
     self.db.settings = self.db.settings or {}
     if self.db.settings.debug == nil then self.db.settings.debug = false end
     if self.db.settings.tooltip == nil then self.db.settings.tooltip = true end
+    if self.db.settings.allCreatureTypes == nil then self.db.settings.allCreatureTypes = false end
     if self.db.settings.lockboxOpener == nil then self.db.settings.lockboxOpener = true end
     if type(self.db.settings.lockboxOpenerPosition) ~= "table" then
         self.db.settings.lockboxOpenerPosition = { x = 0, y = 0 }
@@ -510,22 +609,64 @@ function Addon:Initialize()
 end
 
 function Addon:Enable()
-    self:RegisterEvent("PLAYER_TARGET_CHANGED")
+    self:RegisterUnitEvent("UNIT_SPELLCAST_SENT", "player")
     self:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+    self:RegisterUnitEvent("UNIT_SPELLCAST_FAILED", "player")
+    self:RegisterUnitEvent("UNIT_SPELLCAST_FAILED_QUIET", "player")
+    self:RegisterUnitEvent("UNIT_SPELLCAST_INTERRUPTED", "player")
+    self:RegisterEvent("LOOT_READY")
     self:RegisterEvent("LOOT_OPENED")
+    self:RegisterEvent("LOOT_CLOSED")
     self:RegisterEvent("UI_ERROR_MESSAGE")
     self:RegisterEvent("PLAYER_ENTERING_WORLD")
+    self:RegisterEvent("ZONE_CHANGED_NEW_AREA")
     self:RegisterEvent("UNIT_LOOT")
 
+    if not self.registered.LOOT_READY then self:Print("fast-loot tracking unavailable: LOOT_READY registration failed") end
+    if not self.registered.LOOT_CLOSED then self:Print("pickpocket cleanup unavailable: LOOT_CLOSED registration failed") end
     self:Debug(self.version, "build " .. tostring(ClientCompatibility.buildNumber),
         "interface " .. tostring(ClientCompatibility.interfaceVersion),
         "pickpocket=" .. ClientCompatibility.pickpocketSpellID,
         "noPocketsMessage=" .. tostring(ClientCompatibility.noPocketsMessage ~= nil),
         "alreadyPickedMessage=" .. tostring(ClientCompatibility.alreadyPickedMessage ~= nil))
+    for _, event in ipairs({ "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_FAILED",
+        "UNIT_SPELLCAST_FAILED_QUIET", "UNIT_SPELLCAST_INTERRUPTED" }) do
+        if not self.registered[event] then self:Debug("spellcast event unavailable:", event) end
+    end
 end
 
 --========== detection ==========
-function Addon:PLAYER_ENTERING_WORLD() spawns = {} end
+local ATTEMPT_TIMEOUT = 6
+local ERROR_TIMEOUT = 3
+
+local function ClearAttempt(self)
+    self.pending, self.sentCast, self.lastUnitLoot = nil, nil, nil
+end
+
+local function RecentAttempt(rec, timeout)
+    if not rec then return false end
+    local age = GetTime() - rec.at
+    return age >= 0 and age <= timeout
+end
+
+local function ExpireAttempt(self, field, rec)
+    C_Timer.After(ATTEMPT_TIMEOUT + 0.1, function()
+        if self[field] == rec and not RecentAttempt(rec, ATTEMPT_TIMEOUT) then
+            self[field] = nil
+            if field == "pending" then self.lastUnitLoot = nil end
+            TraceLootDecision(field .. " attempt expired")
+        end
+    end)
+end
+
+function Addon:PLAYER_ENTERING_WORLD()
+    spawns = {}
+    ClearAttempt(self)
+end
+
+function Addon:ZONE_CHANGED_NEW_AREA()
+    ClearAttempt(self)
+end
 
 local function LocationText(fn)
     if type(fn) ~= "function" then return nil end
@@ -571,40 +712,141 @@ local function PlayerLocation()
     return mapID, zone, subzone, mapX, mapY
 end
 
-function Addon:PLAYER_TARGET_CHANGED()
-    if not UnitExists("target") then return end
-    local g = UnitGUID("target")
-    if Readable(g) then self.lastGUID, self.lastAt = g, GetTime() end
+local function SnapshotUnit(unit)
+    local ok, guid = pcall(UnitGUID, unit)
+    if not ok then
+        Addon:Debug("unit identity unavailable:", unit, TraceValue(guid))
+        return { unit = unit }
+    end
+    local restricted = IsSecretValue(guid)
+    local check = C_Secrets and C_Secrets.ShouldUnitIdentityBeSecret
+    if not restricted and UnitBool(UnitExists, unit) == true and type(check) == "function" then
+        local checked, value = pcall(check, unit)
+        if not checked then
+            Addon:Debug("unit restriction check failed:", unit, TraceValue(value))
+        elseif type(value) == "boolean" and not IsSecretValue(value) then
+            restricted = value
+        end
+    end
+    return {
+        unit = unit,
+        guid = Readable(guid) and NpcID(guid) and guid or nil,
+        name = UnitNameIfReadable(unit),
+        dead = UnitBool(UnitIsDeadOrGhost, unit),
+        restricted = restricted,
+    }
+end
+
+local function CaptureCandidates(targetName)
+    local candidates, restricted, restrictedDead = {}, false, false
+    for _, unit in ipairs({ "target", "mouseover" }) do
+        local candidate = SnapshotUnit(unit)
+        local nameMatches = not targetName or candidate.name == targetName
+        if candidate.restricted and (nameMatches or not candidate.name) then
+            restricted = true
+            if candidate.dead == true then restrictedDead = true end
+        end
+        if nameMatches and candidate.guid and candidate.dead ~= true then
+            local duplicate = false
+            for _, existing in ipairs(candidates) do
+                if existing.guid == candidate.guid then duplicate = true; break end
+            end
+            if not duplicate then candidates[#candidates + 1] = candidate end
+        end
+    end
+    return candidates, restricted, restrictedDead
+end
+
+local function CastGUIDMatches(expected, actual)
+    return Readable(expected) and Readable(actual) and expected == actual
+end
+
+function Addon:UNIT_SPELLCAST_SENT(unit, target, castGUID, spellID)
+    if not ReadableNum(spellID) or spellID ~= ClientCompatibility.pickpocketSpellID then return end
+    ClearAttempt(self)
+    local targetName = Readable(target) and target ~= "" and target or nil
+    local candidates, restricted, restrictedDead = CaptureCandidates(targetName)
+    local rec = {
+        at = GetTime(), castGUID = Readable(castGUID) and castGUID or nil,
+        candidates = candidates, restricted = restricted, restrictedDead = restrictedDead, diff = Difficulty(),
+    }
+    self.sentCast = rec
+    ExpireAttempt(self, "sentCast", rec)
+    TraceLootDecision("pickpocket cast sent:", #candidates, "candidates",
+        "restricted=" .. tostring(restricted))
 end
 
 function Addon:UNIT_SPELLCAST_SUCCEEDED(unit, castGUID, spellID)
     if not ReadableNum(spellID) then return end
     if spellID ~= ClientCompatibility.pickpocketSpellID then return end
+    self.db.totals.casts = self.db.totals.casts + 1
 
-    self.lastUnitLoot = nil
-    local guid = UnitGUID("target")
-    if not Readable(guid) then guid = nil end
-    if guid then self.lastGUID, self.lastAt = guid, GetTime() end
-
-    local name = UnitNameIfReadable("target")
+    local sent = self.sentCast
+    local candidates, restricted, restrictedDead
+    if RecentAttempt(sent, ATTEMPT_TIMEOUT) and Readable(sent.castGUID)
+        and Readable(castGUID) and sent.castGUID ~= castGUID then
+        TraceLootDecision("pickpocket success ignored: cast GUID mismatch")
+        ClearAttempt(self)
+        return
+    end
+    if RecentAttempt(sent, ATTEMPT_TIMEOUT) and sent.failed then
+        TraceLootDecision("pickpocket success ignored: cast already failed")
+        ClearAttempt(self)
+        return
+    end
+    if RecentAttempt(sent, ATTEMPT_TIMEOUT) and CastGUIDMatches(sent.castGUID, castGUID) then
+        candidates, restricted, restrictedDead = sent.candidates, sent.restricted, sent.restrictedDead
+    else
+        candidates, restricted, restrictedDead = CaptureCandidates(nil)
+    end
+    ClearAttempt(self)
     local mapID, zone, subzone, mapX, mapY = PlayerLocation()
-    self.pending = {
-        guid = guid, name = name,
-        npc  = guid and NpcID(guid) or nil, diff = Difficulty(),
+    local rec = {
+        castGUID = Readable(castGUID) and castGUID or nil,
+        candidates = candidates, restricted = restricted, restrictedDead = restrictedDead, diff = Difficulty(),
         mapID = mapID, zone = zone, subzone = subzone,
         mapX = mapX, mapY = mapY,
         at = GetTime(), copper = 0, items = {},
     }
-    self.db.totals.casts = self.db.totals.casts + 1
+    if #candidates == 1 then
+        rec.guid, rec.name = candidates[1].guid, candidates[1].name
+        rec.npc = NpcID(rec.guid)
+    end
+    self.pending = rec
+    ExpireAttempt(self, "pending", rec)
+    if self.db.settings.debug then
+        TraceLootDecision("cast pending", "guid=" .. TraceValue(rec.guid),
+            "npc=" .. TraceValue(rec.npc), "candidates=" .. #candidates,
+            "restricted=" .. tostring(restricted))
+    end
 end
+
+local function MarkCastFailed(self, castGUID, spellID)
+    if not ReadableNum(spellID) or spellID ~= ClientCompatibility.pickpocketSpellID then return end
+    local rec = self.pending or self.sentCast
+    if rec and (not Readable(rec.castGUID) or not Readable(castGUID)
+        or CastGUIDMatches(rec.castGUID, castGUID)) then
+        rec.failed = true
+        TraceLootDecision("pickpocket cast failed")
+    end
+end
+
+function Addon:UNIT_SPELLCAST_FAILED(unit, castGUID, spellID)
+    MarkCastFailed(self, castGUID, spellID)
+end
+Addon.UNIT_SPELLCAST_FAILED_QUIET = Addon.UNIT_SPELLCAST_FAILED
+Addon.UNIT_SPELLCAST_INTERRUPTED = Addon.UNIT_SPELLCAST_FAILED
 
 function Addon:UNIT_LOOT(guid, hasLoot)
     local guidReadable = Readable(guid)
     local pending = self.pending
     local age = pending and (GetTime() - pending.at)
 
-    if guidReadable and age and age >= 0 and age <= 6 then
+    if guidReadable and age and age >= 0 and age <= ATTEMPT_TIMEOUT and not pending.failed then
         self.lastUnitLoot = { guid = guid, at = GetTime() }
+        TraceLootDecision("UNIT_LOOT stored")
+    else
+        TraceLootDecision("UNIT_LOOT ignored: no recent pending cast or unreadable GUID")
     end
 end
 
@@ -641,58 +883,167 @@ end
 
 local function LootSourceMatches(guid)
     if not Readable(guid) then return nil end
-    local foundReadableSource = false
+    local foundReadableSource, matches = false, false
     for slot = 1, (GetNumLootItems() or 0) do
         local sources = { GetLootSourceInfo(slot) }
         for source = 1, #sources, 2 do
             local sourceGUID = sources[source]
             if Readable(sourceGUID) then
                 foundReadableSource = true
-                if sourceGUID == guid then return true end
+                if sourceGUID ~= guid then return false end
+                matches = true
             end
         end
     end
+    if matches then return true end
     if foundReadableSource then return false end
 end
 
+local function LootHasNonCreatureSource()
+    for slot = 1, (GetNumLootItems() or 0) do
+        local sources = { GetLootSourceInfo(slot) }
+        for source = 1, #sources, 2 do
+            local guid = sources[source]
+            if Readable(guid) and not NpcID(guid) then return true end
+        end
+    end
+    return false
+end
+
+local function CurrentDeathState(guid)
+    local alive = false
+    for _, unit in ipairs({ "target", "mouseover" }) do
+        local ok, currentGUID = pcall(UnitGUID, unit)
+        if ok and Readable(currentGUID) and currentGUID == guid then
+            local dead = UnitBool(UnitIsDeadOrGhost, unit)
+            if dead == true then return true end
+            if dead == false then alive = true end
+        end
+    end
+    if alive then return false end
+end
+
+local function RestrictedUnitIsDead()
+    for _, unit in ipairs({ "target", "mouseover" }) do
+        local candidate = SnapshotUnit(unit)
+        if candidate.restricted and candidate.dead == true then return true end
+    end
+    return false
+end
+
+local function RecordPendingPick(self, rec, event)
+    ClearAttempt(self)
+    self:RecordPick(rec)
+    if self.db.settings.debug then
+        TraceLootDecision("pick recorded from " .. event, "guid=" .. TraceValue(rec.guid),
+            "npc=" .. TraceValue(rec.npc), "copper=" .. TraceValue(rec.copper),
+            "items=" .. #rec.items)
+    end
+end
+
+local function HandlePickLoot(self, event)
+    local rec = self.pending
+    if not rec then return end
+    if not RecentAttempt(rec, ATTEMPT_TIMEOUT) then
+        TraceLootDecision(event .. " ignored: pending pick expired")
+        ClearAttempt(self)
+        return
+    end
+    if rec.failed then
+        TraceLootDecision(event .. " ignored: pickpocket cast failed")
+        return
+    end
+
+    local container = self.pendingContainerOpen
+    if container and GetTime() - container.at <= 5 and container.itemID then
+        TraceLootDecision(event .. " ignored: pending container")
+        ClearAttempt(self)
+        return
+    end
+    local slotCount = GetNumLootItems()
+    if not ReadableNum(slotCount) or slotCount <= 0 then
+        TraceLootDecision(event .. " ignored: no readable loot slots")
+        return
+    end
+    if LootHasNonCreatureSource() then
+        TraceLootDecision(event .. " ignored: non-creature loot source")
+        ClearAttempt(self)
+        return
+    end
+
+    if #rec.candidates == 1 then
+        local candidate = rec.candidates[1]
+        local sourceMatches = LootSourceMatches(candidate.guid)
+        local dead = CurrentDeathState(candidate.guid)
+        local unitLoot = self.lastUnitLoot
+        local unitLootMatches = not unitLoot or unitLoot.guid == candidate.guid
+        if self.db.settings.debug then
+            TraceLootDecision(event .. " attribution",
+                "sourceGUID=" .. TraceValue(candidate.guid),
+                "sourceMatch=" .. TraceValue(sourceMatches),
+                "dead=" .. TraceValue(dead), "unitLootMatch=" .. tostring(unitLootMatches))
+        end
+        if sourceMatches == true and dead == false and unitLootMatches then
+            local loot = ReadLootWindow()
+            rec.guid, rec.npc, rec.name = candidate.guid, NpcID(candidate.guid), candidate.name
+            rec.copper, rec.items = loot.copper, loot.items
+            RecordPendingPick(self, rec, event)
+            return
+        end
+        if sourceMatches == false or dead == true or not unitLootMatches then
+            TraceLootDecision(event .. " ignored: conflicting source or dead candidate")
+            ClearAttempt(self)
+            return
+        end
+    end
+
+    if rec.restricted and #rec.candidates == 0 then
+        if rec.restrictedDead or RestrictedUnitIsDead() then
+            TraceLootDecision(event .. " ignored: restricted unit is dead")
+            return
+        end
+        for slot = 1, slotCount do
+            local sources = { GetLootSourceInfo(slot) }
+            for source = 1, #sources, 2 do
+                local guid = sources[source]
+                if Readable(guid) and CurrentDeathState(guid) == true then
+                    TraceLootDecision(event .. " ignored: loot source is dead")
+                    return
+                end
+            end
+        end
+        local loot = ReadLootWindow()
+        rec.guid, rec.npc, rec.name = nil, nil, nil
+        rec.copper, rec.items = loot.copper, loot.items
+        TraceLootDecision(event .. ": recording anonymously with restricted identity")
+        RecordPendingPick(self, rec, event)
+        return
+    end
+    TraceLootDecision(event .. " ignored: identity or live source is ambiguous")
+end
+
+function Addon:LOOT_READY()
+    HandlePickLoot(self, "LOOT_READY")
+end
+
 function Addon:LOOT_OPENED(autoLoot, isFromItem)
-    local unitLoot = self.lastUnitLoot
-    self.lastUnitLoot = nil
     local pending = self.pendingContainerOpen
     local pendingItemID = pending and GetTime() - pending.at <= 5 and pending.itemID
     self.pendingContainerOpen = nil
     if isFromItem or pendingItemID then
+        TraceLootDecision("LOOT_OPENED: container; pending pick cleared")
         self:RecordContainerLoot(pendingItemID)
-        self.pending = nil
+        ClearAttempt(self)
         return
     end
+    HandlePickLoot(self, "LOOT_OPENED")
+end
 
-    local rec = self.pending
-    if not rec then return end
-    if GetTime() - rec.at > 6 then self.pending = nil; return end
-
-    local unitLootAge = unitLoot and (GetTime() - unitLoot.at)
-    local usingUnitLootGUID = not Readable(rec.guid)
-        and unitLoot and unitLootAge <= 6
-    local sourceGUID = Readable(rec.guid) and rec.guid
-        or (usingUnitLootGUID and unitLoot.guid)
-    local sourceMatches = LootSourceMatches(sourceGUID)
-
-    if sourceMatches == false then
-        self.pending = nil
-        return
-    elseif sourceMatches == true then
-        rec.guid = sourceGUID
-        rec.npc = rec.npc or NpcID(sourceGUID)
-    else
-        rec.guid, rec.name, rec.npc = nil, nil, nil
+function Addon:LOOT_CLOSED()
+    if self.pending then
+        TraceLootDecision("LOOT_CLOSED: unresolved pick discarded")
+        ClearAttempt(self)
     end
-
-    local loot = ReadLootWindow()
-    rec.copper, rec.items = loot.copper, loot.items
-
-    self:RecordPick(rec)
-    self.pending = nil
 end
 
 local function ContainerIDFromGUID(guid)
@@ -792,42 +1143,52 @@ end
 function Addon:UI_ERROR_MESSAGE(errType, message)
     if not Readable(message) then return end
 
-    if ClientCompatibility.alreadyPickedMessage
-        and message == ClientCompatibility.alreadyPickedMessage then
-        local g = self:ErrorTarget()
-        local npc = g and NpcID(g)
-        if g then SetSpawn(g, "robbed", npc, Difficulty()) end
-        local row = self:Row(npc, Difficulty())
+    local already = ClientCompatibility.alreadyPickedMessage
+        and message == ClientCompatibility.alreadyPickedMessage
+    local reason = REASON_OF[message]
+    if not already and not reason then return end
+
+    local rec = self.pending or self.sentCast
+    if not RecentAttempt(rec, ERROR_TIMEOUT) then
+        TraceLootDecision("UI_ERROR_MESSAGE ignored: no recent pickpocket attempt")
+        return
+    end
+    local candidate = #rec.candidates == 1 and rec.candidates[1] or nil
+    local g = candidate and candidate.guid
+    local npc = g and NpcID(g)
+
+    if already then
+        TraceLootDecision("UI_ERROR_MESSAGE: already picked; attempt cleared")
+        if g then SetSpawn(g, "robbed", npc, rec.diff) end
+        local row = self:Row(npc, rec.diff)
         if row then row.already = row.already + 1; row.last = time() end
         self.db.totals.already = self.db.totals.already + 1
-        self.pending = nil                          -- the cast DID fire
+        ClearAttempt(self)
         return
     end
 
-    local reason = REASON_OF[message]
-    if not reason then return end                   -- unclassified: never changes state
+    TraceLootDecision("UI_ERROR_MESSAGE:", reason, "; attempt cleared")
 
     if reason == "TARGET_NO_POCKETS" then
-        local g = self:ErrorTarget()
-        local npc = g and NpcID(g)
         if npc then
-            local row = self:Row(npc, Difficulty())
-            if row and not row.pickpocketable and not row.pocketless then
-                row.pocketless = true; row.last = time()
-                self.db.totals.pocketless = self.db.totals.pocketless + 1
+            local row = self:Row(npc, rec.diff)
+            if row and not row.pickpocketable then
+                if not row.pocketless then
+                    row.pocketless = true; row.last = time()
+                    self.db.totals.pocketless = self.db.totals.pocketless + 1
+                end
+                SetSpawn(g, "pocketless", npc, rec.diff)
             end
-            SetSpawn(g, "pocketless", npc, Difficulty())
         end
-        local rec = self.pending or {}
         local mapID, zone, subzone = rec.mapID, rec.zone, rec.subzone
         if not mapID and not zone and not subzone then
             mapID, zone, subzone = PlayerLocation()
         end
-        local row = npc and self.db.npcs[NpcKey(npc, rec.diff or Difficulty())]
-        local name = ns.ResolveNPCName(npc, rec.name, UnitNameIfReadable("target"), row and row.name)
+        local row = npc and self.db.npcs[NpcKey(npc, rec.diff)]
+        local name = ns.ResolveNPCName(npc, candidate and candidate.name, row and row.name)
         local entry = {
             t = time(), name = name, npc = npc,
-            diff = rec.diff or Difficulty(),
+            diff = rec.diff,
             mapID = mapID, zone = zone, subzone = subzone,
             copper = 0, items = 0, outcome = "No pockets",
         }
@@ -836,14 +1197,7 @@ function Addon:UI_ERROR_MESSAGE(errType, message)
         self:SendMessage(Events.History.AttemptRecorded, entry)
     end
 
-    self.pending = nil                              -- attempt over, nothing learned
-end
-
-function Addon:ErrorTarget()
-    if self.pending and Readable(self.pending.guid) then return self.pending.guid end
-    if Readable(self.lastGUID) and (GetTime() - (self.lastAt or 0)) < 3 then
-        return self.lastGUID
-    end
+    ClearAttempt(self)
 end
 
 --========== recording ==========

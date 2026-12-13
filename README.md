@@ -11,7 +11,7 @@ The Artful Dodger's Ledger is a World of Warcraft addon for Rogues. It keeps an 
 - Tracks lockbox and junkbox openings and provides an optional movable opener button.
 - Keeps persistent history and a separate summary for the current play session.
 - Builds a heist chronicle in the report from lifetime records and current-session totals, including the most profitable marks, busiest haunts, and common finds when available.
-- In instances with restricted unit identity, target-specific indicators are omitted; but loot can still be recorded anonymously.
+- Where unit identity is restricted, target-specific indicators are omitted; eligible loot is recorded anonymously on a best-effort basis.
 
 ## Install
 
@@ -38,15 +38,18 @@ The extracted folder should be named `TheArtfulDodgersLedger` and contain `TheAr
 | `/adl reset session` | Reset current-session statistics. |
 | `/adl reset history` | Clear all recorded history and reset the session. |
 
-The main window can also be opened or closed from **The Artful Dodger's Ledger** entry in the AddOn Compartment, or from the minimap button on clients without an AddOn Compartment.
+The main window can also be opened or closed from **The Artful Dodger's Ledger** entry in the AddOn Compartment or from its optional minimap button.
 
 Display options are available under **Settings > AddOns > The Artful Dodger's Ledger**. The addon only activates for Rogue characters; supported client versions are listed in the TOC.
 
 Badge positions default to Auto for new installations. Auto follows known default UI elements and falls back to the frame when those elements are unavailable. Existing position settings are preserved, and Auto can be selected in the display options.
 
+EllesmereUI target frames and nameplates are supported; use the badge position and offset settings to adjust their placement.
+
 ## Mark census
 
 The addon includes a default seed list of NPCs known to have pockets, but treats the data it records itself as the source of truth.
+An optional display setting marks unknown hostile NPCs of all creature types as possible marks; it is off by default.
 
 ## License
 
