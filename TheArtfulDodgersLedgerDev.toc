@@ -18,6 +18,7 @@ ArtfulDodger_Stats.lua
 ui\ArtfulDodger_LedgerRows.lua
 ui\ArtfulDodger_LedgerTable.lua
 ui\ArtfulDodger_UI.lua
+utils\ArtfulDodger_Inspect.lua
 ui\ArtfulDodger_Minimap.lua
 ui\ArtfulDodger_Map.lua
 ui\ArtfulDodger_DevMap.xml

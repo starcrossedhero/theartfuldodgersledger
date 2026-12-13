@@ -1367,8 +1367,7 @@ function Addon:StartInspect()
 end
 
 function Addon:StopInspect(quiet)
-    local wasEnabled = self.inspectEnabled
     self.inspectEnabled = false
-    if wasEnabled and not quiet then self:Print("inspection disabled") end
+    if not quiet then self:Print("inspection disabled") end
 end
 
