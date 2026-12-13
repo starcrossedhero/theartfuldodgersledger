@@ -54,6 +54,8 @@ Back up production saved variables before changing installations or configuring 
 
 The main window can also be opened or closed from **The Artful Dodger's Ledger** entry in the AddOn Compartment or from its optional minimap button.
 
+The ledger uses a dark leather-and-brass treatment with highlighted tabs and sort columns. Tables expand with the window and can be scrolled horizontally when needed. Possible Take shows the three most common drops; use the plus button to see the rest. Its Chronicle remains selectable as plain text for copying.
+
 Display options are available under **Settings > AddOns > The Artful Dodger's Ledger**. The addon only activates for Rogue characters; supported client versions are listed in the TOC.
 
 Badge positions default to Auto for new installations. Auto follows known default UI elements and falls back to the frame when those elements are unavailable. Existing position settings are preserved, and Auto can be selected in the display options.

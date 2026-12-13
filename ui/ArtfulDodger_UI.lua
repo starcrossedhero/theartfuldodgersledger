@@ -27,6 +27,133 @@ local sortState = {
 local TABLE_WIDTH = 840
 local ROW_HEIGHT = 24
 local MAX_COLUMNS = 8
+local LOOT_PER_LINE = 3
+local expandedLoot = setmetatable({}, { __mode = "k" })
+
+local function CreateLedgerButton(parent)
+    local button = CreateFrame("Button", nil, parent)
+    local label = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    label:SetPoint("LEFT", 3, 0)
+    label:SetPoint("RIGHT", -3, 0)
+    label:SetWordWrap(false)
+    button:SetFontString(label)
+    button:SetNormalFontObject("GameFontNormalSmall")
+    button:SetHighlightFontObject("GameFontHighlightSmall")
+    button:SetPushedTextOffset(0, -1)
+
+    button.background = button:CreateTexture(nil, "BACKGROUND")
+    button.background:SetAllPoints()
+    button.accent = button:CreateTexture(nil, "ARTWORK")
+    button.accent:SetPoint("BOTTOMLEFT", 1, 0)
+    button.accent:SetPoint("BOTTOMRIGHT", -1, 0)
+    button.accent:SetHeight(2)
+    local highlight = button:CreateTexture(nil, "HIGHLIGHT")
+    highlight:SetAllPoints()
+    highlight:SetColorTexture(0.75, 0.62, 0.36, 0.16)
+    return button
+end
+
+local function SetLedgerButtonSelected(button, selected)
+    if selected then
+        button.background:SetColorTexture(0.24, 0.18, 0.10, 0.95)
+        button.accent:SetColorTexture(0.78, 0.61, 0.29, 1)
+    else
+        button.background:SetColorTexture(0.08, 0.07, 0.055, 0.8)
+        button.accent:SetColorTexture(0.36, 0.29, 0.17, 0.65)
+    end
+end
+
+local FOLDER_COLOR = { 0.78, 0.66, 0.41 }
+local FOLDER_EDGE = 4
+
+-- Manila folder tab: the selected tab is taller and shares the folder's color so it merges into the frame.
+local function CreateFolderTab(parent)
+    local tab = CreateFrame("Button", nil, parent)
+    local label = tab:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    label:SetPoint("LEFT", 3, 0)
+    label:SetPoint("RIGHT", -3, 0)
+    label:SetWordWrap(false)
+    tab:SetFontString(label)
+    tab.background = tab:CreateTexture(nil, "BACKGROUND")
+    tab.background:SetAllPoints()
+    tab.shade = tab:CreateTexture(nil, "ARTWORK")
+    tab.shade:SetPoint("TOPLEFT")
+    tab.shade:SetPoint("TOPRIGHT")
+    tab.shade:SetHeight(1)
+    local highlight = tab:CreateTexture(nil, "HIGHLIGHT")
+    highlight:SetAllPoints()
+    highlight:SetColorTexture(1, 0.95, 0.75, 0.18)
+    return tab
+end
+
+local function PositionFolderTab(tab, extra)
+    tab:ClearAllPoints()
+    if tab.selected then
+        tab:SetPoint("TOPLEFT", tab:GetParent(), "TOPLEFT", tab.tabX, -64 - extra)
+        tab:SetHeight(30)
+    else
+        tab:SetPoint("TOPLEFT", tab:GetParent(), "TOPLEFT", tab.tabX, -69 - extra)
+        tab:SetHeight(21)
+    end
+end
+
+local function SetFolderTabSelected(tab, selected, extra)
+    tab.selected = selected
+    local r, g, b = unpack(FOLDER_COLOR)
+    if selected then
+        tab.background:SetColorTexture(r, g, b, 1)
+        tab.shade:SetColorTexture(1, 0.93, 0.72, 0.6)
+        tab:GetFontString():SetTextColor(0.16, 0.09, 0.03)
+    else
+        tab.background:SetColorTexture(r * 0.62, g * 0.62, b * 0.62, 1)
+        tab.shade:SetColorTexture(0, 0, 0, 0.35)
+        tab:GetFontString():SetTextColor(0.97, 0.88, 0.62)
+    end
+    PositionFolderTab(tab, extra or 0)
+end
+
+local function ResizeTableViewport(f, width)
+    if not f.tableMinWidth or activeView == "report" then return end
+    local viewportWidth = math.max(1, width - 67)
+    local tableWidth = math.max(f.tableMinWidth, viewportWidth)
+    f.header:SetWidth(tableWidth)
+    f.tableContent:SetWidth(tableWidth)
+    f.scroll:UpdateScrollChildRect()
+    f.headerScroll:UpdateScrollChildRect()
+    local maxScroll = math.max(0, tableWidth - viewportWidth)
+    f.horizontalScroll:SetMinMaxValues(0, maxScroll)
+    f.horizontalScroll:SetValue(math.min(f.horizontalScroll:GetValue(), maxScroll))
+    f.UpdateHorizontalButtons()
+    if maxScroll > 0 then f.horizontalScroll:Show() else f.horizontalScroll:Hide() end
+end
+
+local SUMMARY_LINE_HEIGHT = 12
+
+local function ApplyHeaderOffset(f, extra)
+    if f.headerExtra == extra then return end
+    f.headerExtra = extra
+    f.panel:SetPoint("TOPLEFT", f, "TOPLEFT", 11, -94 - extra)
+    for _, tab in pairs(f.tabs) do
+        PositionFolderTab(tab, extra)
+    end
+    f.headerScroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -98 - extra)
+    f.headerScroll:SetPoint("TOPRIGHT", f, "TOPRIGHT", -53, -98 - extra)
+    f.scroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -126 - extra)
+    f.reportScroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -98 - extra)
+end
+
+-- Each summary line stays whole when it fits; otherwise it splits at its " | " divider.
+local function UpdateSummary(f)
+    if not f.summaryLines or not f.reportScroll then return end
+    f.summary:SetWidth(f:GetWidth() - 28)
+    f.summary:SetText(table.concat(f.summaryLines, "\n"))
+    -- Let the engine wrap and measure the real text; coin icons make manual width estimates unreliable.
+    f.summaryMeasure:SetText("X")
+    local lineHeight = math.max(1, f.summaryMeasure:GetStringHeight())
+    local lines = math.floor(f.summary:GetStringHeight() / lineHeight + 0.5)
+    local extra = math.max(0, lines - 2) * (lineHeight + 2)
+    ApplyHeaderOffset(f, extra)
+end
 
 local function ItemQuantity(counts)
     local total = 0
@@ -65,11 +192,7 @@ local function ItemSummary(counts, names, links, pickCounts, samplePicks, approx
         if a.count == b.count then return a.name < b.name end
         return a.count > b.count
     end)
-    local summary = {}
-    for i = 1, math.min(3, #items) do
-        summary[i] = items[i]
-    end
-    return summary
+    return items
 end
 
 local function ItemIcon(itemID)
@@ -120,16 +243,29 @@ local function CreateLootButton(row, index)
     return button
 end
 
-local function RenderLoot(row, items, x, compact, width)
+local function LootText(item)
+    local drop = item.dropRate and (" " .. math.floor(item.dropRate + 0.5) .. "%") or " --"
+    return "x" .. tostring(item.displayedQuantity or 1) .. drop
+end
+
+local function LootButtonWidth(measure, item)
+    measure:SetText(LootText(item))
+    return 27 + math.ceil(measure:GetStringWidth())
+end
+
+local function RenderLoot(row, items, x, compact, expanded, measure)
     items = items or {}
-    local step = compact and 26 or 96
-    local limit = compact and 1 or math.max(1, math.floor((width or 288) / step))
+    local limit = compact and 1 or (expanded and #items or math.min(LOOT_PER_LINE, #items))
+    local offset = 0
     for index, item in ipairs(items) do
         if index > limit then break end
+        if (index - 1) % LOOT_PER_LINE == 0 then offset = 0 end
+        local width = compact and 22 or LootButtonWidth(measure, item)
         local button = CreateLootButton(row, index)
         button:ClearAllPoints()
-        button:SetSize(compact and 22 or 94, 22)
-        button:SetPoint("LEFT", row, "LEFT", x + (index - 1) * step, 0)
+        button:SetSize(width, 22)
+        button:SetPoint("LEFT", row, "TOPLEFT", x + offset,
+            -ROW_HEIGHT / 2 - math.floor((index - 1) / LOOT_PER_LINE) * ROW_HEIGHT)
         button.itemID = item.id
         button.itemLink = item.link
         button.itemName = item.name
@@ -138,12 +274,10 @@ local function RenderLoot(row, items, x, compact, width)
         button.itemHits = item.hits or 0
         button.samplePicks = item.samplePicks or 0
         button.icon:SetTexture(ItemIcon(item.id))
-        local drop = item.dropRate and (" "
-            .. math.floor(item.dropRate + 0.5) .. "%") or " --"
-        button.count:SetText("x" .. tostring(item.displayedQuantity or 1)
-            .. (compact and "" or "/drop" .. drop))
+        button.count:SetText(LootText(item))
         if compact then button.count:Hide() else button.count:Show() end
         button:Show()
+        offset = offset + width
     end
     for index = limit + 1, #(row.lootButtons or {}) do
         row.lootButtons[index]:Hide()
@@ -246,6 +380,7 @@ local function GetRows(view)
         for _, entry in pairs(db.npcs or {}) do
             if not entry.pocketless then
                 rows[#rows + 1] = {
+                    lootKey = entry,
                     name = ns.ResolveNPCName(entry.npc, entry.name),
                     diff = entry.diff or 0,
                     picks = entry.picks or 0,
@@ -266,6 +401,7 @@ local function GetRows(view)
                         for subzoneKey, entry in pairs(subzones) do
                             if type(entry) == "table" then
                                 rows[#rows + 1] = {
+                                    lootKey = entry,
                                     mapID = entry.mapID or tonumber(mapKey) or 0,
                                     zone = entry.zone or zoneKey,
                                     subzone = entry.subzone or subzoneKey,
@@ -291,6 +427,7 @@ local function GetRows(view)
             if type(entry) == "table" then
                 local openings = tonumber(entry.openings) or 0
                 rows[#rows + 1] = {
+                    lootKey = entry,
                     id = entry.id or tonumber(itemKey) or 0,
                     name = entry.name or tostring(entry.id or itemKey),
                     openings = openings,
@@ -487,14 +624,15 @@ function UI:Create()
     f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true)
     f:SetResizable(true)
-    f:SetResizeBounds(900, 420, 1400, 1200)
     f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8",
-                    edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-    f:SetBackdropColor(0, 0, 0, 0.9)
-    f:SetBackdropBorderColor(1, 1, 1, 0.5)
+    f:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+                    edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+                    tile = true, tileSize = 32, edgeSize = 24,
+                    insets = { left = 5, right = 5, top = 5, bottom = 5 } })
+    f:SetBackdropColor(0.42, 0.32, 0.22, 1)
+    f:SetBackdropBorderColor(0.72, 0.60, 0.40, 1)
 
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", 14, -12)
@@ -505,6 +643,37 @@ function UI:Create()
     f.summary = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     f.summary:SetPoint("TOPLEFT", 14, -40)
     f.summary:SetJustifyH("LEFT")
+    f.summary:SetWordWrap(true)
+    f.summary:SetNonSpaceWrap(false)
+    f.summary:SetSpacing(2)
+    f.summary:SetTextColor(0.86, 0.81, 0.68)
+    f.summaryMeasure = f:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    f.summaryMeasure:Hide()
+
+    local panel = f:CreateTexture(nil, "BACKGROUND", nil, 1)
+    f.panel = panel
+    panel:SetPoint("TOPLEFT", 11, -94)
+    panel:SetPoint("BOTTOMRIGHT", -27, 38)
+    panel:SetColorTexture(0.035, 0.03, 0.025, 0.83)
+
+    -- Manila folder frame around the table; the selected tab covers the top edge.
+    local topEdge = f:CreateTexture(nil, "BORDER")
+    topEdge:SetPoint("TOPLEFT", panel, "TOPLEFT", -FOLDER_EDGE, FOLDER_EDGE)
+    topEdge:SetPoint("BOTTOMRIGHT", panel, "TOPRIGHT", FOLDER_EDGE, 0)
+    topEdge:SetColorTexture(unpack(FOLDER_COLOR))
+    local bottomEdge = f:CreateTexture(nil, "BORDER")
+    bottomEdge:SetPoint("TOPLEFT", panel, "BOTTOMLEFT", -FOLDER_EDGE, 0)
+    bottomEdge:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", FOLDER_EDGE, -FOLDER_EDGE)
+    bottomEdge:SetColorTexture(unpack(FOLDER_COLOR))    local leftEdge = f:CreateTexture(nil, "BORDER")
+    leftEdge:SetPoint("TOPRIGHT", panel, "TOPLEFT")
+    leftEdge:SetPoint("BOTTOMRIGHT", panel, "BOTTOMLEFT")
+    leftEdge:SetWidth(FOLDER_EDGE)
+    leftEdge:SetColorTexture(unpack(FOLDER_COLOR))
+    local rightEdge = f:CreateTexture(nil, "BORDER")
+    rightEdge:SetPoint("TOPLEFT", panel, "TOPRIGHT")
+    rightEdge:SetPoint("BOTTOMLEFT", panel, "BOTTOMRIGHT")
+    rightEdge:SetWidth(FOLDER_EDGE)
+    rightEdge:SetColorTexture(unpack(FOLDER_COLOR))
 
     f.tabs = {}
     local tabSpecs = {
@@ -517,31 +686,35 @@ function UI:Create()
     }
     local tabX = 14
     for _, spec in ipairs(tabSpecs) do
-        local tab = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-        tab:SetSize(spec.width, 24)
-        tab:SetPoint("TOPLEFT", f, "TOPLEFT", tabX, -66)
+        local tab = CreateFolderTab(f)
+        tab:SetWidth(spec.width)
         tab:SetText(spec.text)
         tab:SetScript("OnClick", TabClick(spec.id))
-        local highlight = tab:GetHighlightTexture()
-        if highlight then highlight:SetVertexColor(1, 0.82, 0) end
+        tab.tabX = tabX
+        SetFolderTabSelected(tab, false)
         f.tabs[spec.id] = tab
         tabX = tabX + spec.width + 4
     end
+    f:SetResizeBounds(tabX - 4 + 50, 420, 1400, 1200)
 
-    f.header = CreateFrame("Frame", nil, f)
+    f.headerScroll = CreateFrame("ScrollFrame", nil, f)
+    f.headerScroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -98)
+    f.headerScroll:SetPoint("TOPRIGHT", f, "TOPRIGHT", -53, -98)
+    f.headerScroll:SetHeight(24)
+    f.header = CreateFrame("Frame", nil, f.headerScroll)
     f.header:SetSize(TABLE_WIDTH, 24)
-    f.header:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -98)
+    f.headerScroll:SetScrollChild(f.header)
     f.headerButtons = {}
     for view, columns in pairs(COLUMNS) do
         local buttons, x = {}, 0
         for index, column in ipairs(columns) do
-            local button = CreateFrame("Button", nil, f.header, "UIPanelButtonTemplate")
+            local button = CreateLedgerButton(f.header)
             button:SetSize(column.width, 24)
             button:SetPoint("LEFT", f.header, "LEFT", x, 0)
             button:SetText(column.label)
             button:SetScript("OnClick", SortClick(view, column.key, column.ascending))
-            local highlight = button:GetHighlightTexture()
-            if highlight then highlight:SetVertexColor(1, 0.82, 0) end
+            if column.key == "loot" then button:EnableMouse(false) end
+            SetLedgerButtonSelected(button, false)
             buttons[index] = button
             x = x + column.width
         end
@@ -550,20 +723,77 @@ function UI:Create()
 
     f.scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
     f.scroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -126)
-    f.scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -34, 42)
+    f.scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -53, 60)
     f.tableContent = CreateFrame("Frame", nil, f.scroll)
     f.tableContent:SetSize(TABLE_WIDTH, 1)
     f.scroll:SetScrollChild(f.tableContent)
     f.rowPool = {}
+    f.lootMeasure = f:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    f.lootMeasure:Hide()
+
+    f.horizontalScroll = CreateFrame("Slider", nil, f)
+    f.horizontalScroll:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 32, 41)
+    f.horizontalScroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -52, 41)
+    f.horizontalScroll:SetHeight(18)
+    f.horizontalScroll:SetOrientation("HORIZONTAL")
+    f.horizontalScroll:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
+    local thumb = f.horizontalScroll:GetThumbTexture()
+    thumb:SetSize(24, 18)
+    thumb:SetTexCoord(0.80, 0.125, 0.20, 0.125, 0.80, 0.875, 0.20, 0.875)
+
+    local left = CreateFrame("Button", nil, f.horizontalScroll, "UIPanelScrollUpButtonTemplate")
+    local right = CreateFrame("Button", nil, f.horizontalScroll, "UIPanelScrollDownButtonTemplate")
+    left:SetSize(16, 18)
+    right:SetSize(16, 18)
+    left:SetPoint("RIGHT", f.horizontalScroll, "LEFT")
+    right:SetPoint("LEFT", f.horizontalScroll, "RIGHT")
+    for _, button in ipairs({ left, right }) do
+        for _, texture in ipairs({ button:GetNormalTexture(), button:GetPushedTexture(),
+            button:GetDisabledTexture(), button:GetHighlightTexture() }) do
+            texture:SetTexCoord(0.80, 0.25, 0.20, 0.25, 0.80, 0.75, 0.20, 0.75)
+        end
+    end
+    left:SetScript("OnClick", function()
+        f.horizontalScroll:SetValue(f.horizontalScroll:GetValue() - 75)
+    end)
+    right:SetScript("OnClick", function()
+        f.horizontalScroll:SetValue(f.horizontalScroll:GetValue() + 75)
+    end)
+    f.UpdateHorizontalButtons = function()
+        local value = f.horizontalScroll:GetValue()
+        local minimum, maximum = f.horizontalScroll:GetMinMaxValues()
+        if value > minimum then left:Enable() else left:Disable() end
+        if value < maximum then right:Enable() else right:Disable() end
+    end
+    f.horizontalScroll:SetMinMaxValues(0, 0)
+    f.horizontalScroll:SetScript("OnValueChanged", function(_, value)
+        f.scroll:SetHorizontalScroll(value)
+        f.headerScroll:SetHorizontalScroll(value)
+        f.UpdateHorizontalButtons()
+    end)
+    f.horizontalScroll:Hide()
     f.empty = f:CreateFontString(nil, "OVERLAY", "GameFontDisable")
     f.empty:SetPoint("TOPLEFT", f.scroll, "TOPLEFT", 10, -10)
     f.empty:SetText("Nothing recorded yet")
+    f.empty:SetTextColor(0.65, 0.59, 0.47)
 
     f.tableSummary = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     f.tableSummary:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 14)
     f.tableSummary:SetJustifyH("LEFT")
+    f.tableSummary:SetTextColor(0.72, 0.67, 0.55)
     f:SetScript("OnSizeChanged", function(self, width)
         self.tableSummary:SetWidth(math.max(100, width - 180))
+        UpdateSummary(self)
+        if frame == self and self.initialized and activeView ~= "report" then
+            if self.resizing then
+                if width ~= self.resizeWidth then
+                    self.resizeWidth = width
+                    ResizeTableViewport(self, width)
+                end
+            else
+                UI:RefreshTable()
+            end
+        end
     end)
 
     local resize = CreateFrame("Button", nil, f)
@@ -572,15 +802,25 @@ function UI:Create()
     resize:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
     resize:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
     resize:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
-    resize:SetScript("OnMouseDown", function() f:StartSizing("BOTTOMRIGHT") end)
-    resize:SetScript("OnMouseUp", function() f:StopMovingOrSizing() end)
+    resize:SetScript("OnMouseDown", function()
+        f.resizing = true
+        f.resizeStartWidth = f:GetWidth()
+        f.resizeWidth = f.resizeStartWidth
+        f:StartSizing("BOTTOMRIGHT")
+    end)
+    resize:SetScript("OnMouseUp", function()
+        f:StopMovingOrSizing()
+        f.resizing = false
+        if f:GetWidth() ~= f.resizeStartWidth then UI:RefreshTable() end
+    end)
 
     f.reportScroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
     f.reportScroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -98)
-    f.reportScroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -34, 42)
+    f.reportScroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -53, 42)
     f.editBox = CreateFrame("EditBox", nil, f.reportScroll)
     f.editBox:SetMultiLine(true)
     f.editBox:SetFontObject(ChatFontNormal)
+    f.editBox:SetTextColor(0.90, 0.86, 0.75)
     f.editBox:SetWidth(TABLE_WIDTH)
     f.editBox:SetAutoFocus(false)
     f.editBox:SetMaxLetters(0)
@@ -603,6 +843,7 @@ function UI:Create()
     f.reportInfo:SetPoint("RIGHT", copy, "LEFT", -10, 0)
     f.reportInfo:SetJustifyH("LEFT")
     f.reportInfo:SetWordWrap(false)
+    f.reportInfo:SetTextColor(0.72, 0.67, 0.55)
 
     return f
 end
@@ -613,8 +854,11 @@ function UI:Refresh()
         frame.initialized = true
         self:SetView(activeView)
     end
-    frame.summary:SetText(ns.Stats:GetPrettyPrintTotalLootedString()
-        .. "\n" .. ns.Stats:GetPrettyPrintSessionLootedString())
+    frame.summaryLines = {
+        ns.Stats:GetPrettyPrintTotalLootedString(),
+        ns.Stats:GetPrettyPrintSessionLootedString(),
+    }
+    UpdateSummary(frame)
     if activeView == "report" then
         frame.reportInfo:SetText(ns.Stats:GetReportMetadata())
         frame.editBox:SetText(table.concat(ns.Stats:BuildReport(), "\n"))
@@ -626,6 +870,7 @@ end
 
 function UI:SetView(view)
     frame = frame or self:Create()
+    if activeView ~= view then frame.horizontalScroll:SetValue(0) end
     activeView = view
     frame.diagnosticText = false
     frame.copyButton:SetText("Copy Report")
@@ -633,14 +878,15 @@ function UI:SetView(view)
     if isReport then
         local _, fontSize, fontFlags = ChatFontNormal:GetFont()
         frame.editBox:SetFont("Interface\\AddOns\\" .. addonName .. "\\fonts\\IBMPlexMono-Medium.ttf", fontSize, fontFlags)
-        frame.header:Hide()
+        frame.headerScroll:Hide()
         frame.scroll:Hide()
+        frame.horizontalScroll:Hide()
         frame.empty:Hide()
         frame.reportScroll:Show()
         frame.tableSummary:Hide()
         frame.reportInfo:Show()
     else
-        frame.header:Show()
+        frame.headerScroll:Show()
         frame.scroll:Show()
         frame.reportScroll:Hide()
         frame.tableSummary:Show()
@@ -661,8 +907,7 @@ function UI:SetView(view)
         end
     end
     for id, tab in pairs(frame.tabs) do
-        tab:SetAlpha(id == view and 1 or 0.75)
-        if id == view then tab:LockHighlight() else tab:UnlockHighlight() end
+        SetFolderTabSelected(tab, id == view, frame.headerExtra or 0)
     end
     if isReport then self:Refresh() else self:RefreshTable() end
 end
@@ -780,12 +1025,63 @@ function UI:RefreshTable()
         local column = columns[index]
         local marker = sort.key == column.key and (sort.ascending and " ^" or " v") or ""
         button:SetText(column.label .. marker)
-        if sort.key == column.key then button:LockHighlight() else button:UnlockHighlight() end
+        SetLedgerButtonSelected(button, sort.key == column.key)
     end
 
     local rows = GetRows(activeView)
     SortRows(rows, sort)
-    frame.tableContent:SetHeight(math.max(1, #rows * ROW_HEIGHT))
+    local widths, totalWidth, lootColumn = {}, 0, nil
+    for index, column in ipairs(columns) do
+        widths[index] = column.width
+        if column.key == "loot" and activeView ~= "items" then lootColumn = index end
+    end
+    if lootColumn then
+        for _, data in ipairs(rows) do
+            local items = data.loot or {}
+            local limit = expandedLoot[data.lootKey] and #items or math.min(LOOT_PER_LINE, #items)
+            local lineWidth = 0
+            for index = 1, limit do
+                lineWidth = lineWidth + LootButtonWidth(frame.lootMeasure, items[index])
+                if index % LOOT_PER_LINE == 0 or index == limit then
+                    widths[lootColumn] = math.max(widths[lootColumn],
+                        14 + lineWidth + (#items > LOOT_PER_LINE and 24 or 0))
+                    lineWidth = 0
+                end
+            end
+        end
+    end
+    for _, width in ipairs(widths) do totalWidth = totalWidth + width end
+    local minimumLastWidth = widths[#columns]
+    local viewportWidth = math.max(1, frame:GetWidth() - 48)
+    if totalWidth < viewportWidth then
+        local extra = viewportWidth - totalWidth
+        local weight = totalWidth - (activeView == "items" and widths[1] or 0)
+        local allocated = 0
+        for index = 1, #columns do
+            if activeView ~= "items" or index ~= 1 then
+                local addition = index == #columns and extra - allocated
+                    or extra * widths[index] / weight
+                widths[index] = widths[index] + addition
+                allocated = allocated + addition
+            end
+        end
+        totalWidth = viewportWidth
+    end
+    frame.tableMinWidth = totalWidth - widths[#columns] + minimumLastWidth
+    frame.header:SetWidth(totalWidth)
+    frame.tableContent:SetWidth(totalWidth)
+    local x = 0
+    for index, button in ipairs(frame.headerButtons[activeView]) do
+        button:ClearAllPoints()
+        button:SetPoint("LEFT", frame.header, "LEFT", x, 0)
+        if index == #columns then
+            button:SetPoint("RIGHT", frame.header, "RIGHT", 0, 0)
+        else
+            button:SetWidth(widths[index])
+        end
+        x = x + widths[index]
+    end
+    ResizeTableViewport(frame, frame:GetWidth())
     if activeView == "history" then
         frame.tableSummary:SetText("Recent jobs, including attempts with no take")
     elseif activeView == "creatures" then
@@ -815,6 +1111,7 @@ function UI:RefreshTable()
     end
     if #rows == 0 then frame.empty:Show() else frame.empty:Hide() end
 
+    local rowOffset = 0
     for rowIndex, data in ipairs(rows) do
         local row = frame.rowPool[rowIndex]
         if not row then
@@ -824,7 +1121,7 @@ function UI:RefreshTable()
             row.bg:SetAllPoints(row)
             row.hover = row:CreateTexture(nil, "HIGHLIGHT")
             row.hover:SetAllPoints(row)
-            row.hover:SetColorTexture(0.35, 0.55, 0.5, 0.15)
+            row.hover:SetColorTexture(0.58, 0.49, 0.28, 0.18)
             row.cells = {}
             for cellIndex = 1, MAX_COLUMNS do
                 local cell = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
@@ -833,31 +1130,62 @@ function UI:RefreshTable()
                 row.cells[cellIndex] = cell
             end
             row.lootButtons = {}
+            row.expand = CreateLedgerButton(row)
+            row.expand:SetSize(20, 20)
+            row.expand:SetScript("OnClick", function(self)
+                expandedLoot[self.lootKey] = not expandedLoot[self.lootKey] or nil
+                GameTooltip:Hide()
+                UI:RefreshTable()
+            end)
+            row.expand:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetText(expandedLoot[self.lootKey] and "Show fewer items" or "Show all items")
+                GameTooltip:Show()
+            end)
+            row.expand:SetScript("OnLeave", function() GameTooltip:Hide() end)
             frame.rowPool[rowIndex] = row
         end
 
+        local expanded = data.lootKey and expandedLoot[data.lootKey]
+        local lines = expanded and math.max(1, math.ceil(#data.loot / LOOT_PER_LINE)) or 1
+        local rowHeight = lines * ROW_HEIGHT
         row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", frame.tableContent, "TOPLEFT", 0, -(rowIndex - 1) * ROW_HEIGHT)
-        row:SetWidth(TABLE_WIDTH)
-        row.bg:SetColorTexture(0, 0, 0, rowIndex % 2 == 0 and 0.28 or 0.12)
+        row:SetPoint("TOPLEFT", frame.tableContent, "TOPLEFT", 0, -rowOffset)
+        row:SetPoint("TOPRIGHT", frame.tableContent, "TOPRIGHT", 0, -rowOffset)
+        row:SetHeight(rowHeight)
+        rowOffset = rowOffset + rowHeight
+        row.bg:SetColorTexture(0.25, 0.20, 0.13, rowIndex % 2 == 0 and 0.24 or 0.08)
         row:Show()
+        row.expand:Hide()
         for _, button in ipairs(row.lootButtons or {}) do button:Hide() end
 
         local x = 0
         for columnIndex, column in ipairs(columns) do
             local cell = row.cells[columnIndex]
             cell:ClearAllPoints()
-            cell:SetPoint("LEFT", row, "LEFT", x + 7, 0)
-            cell:SetWidth(column.width - 12)
+            cell:SetPoint("LEFT", row, "TOPLEFT", x + 7, -ROW_HEIGHT / 2)
+            if columnIndex == #columns then
+                cell:SetPoint("RIGHT", row, "TOPRIGHT", -5, -ROW_HEIGHT / 2)
+            else
+                cell:SetWidth(widths[columnIndex] - 12)
+            end
             local value = data[column.key]
             if column.key == "loot" then
                 cell:SetText("")
-                RenderLoot(row, value, x + 7, activeView == "items")
+                RenderLoot(row, value, x + 7, activeView == "items", expanded, frame.lootMeasure)
+                if data.lootKey and #value > LOOT_PER_LINE then
+                    row.expand.lootKey = data.lootKey
+                    row.expand:ClearAllPoints()
+                    row.expand:SetPoint("RIGHT", row, "TOPRIGHT", -4, -ROW_HEIGHT / 2)
+                    row.expand:SetText(expanded and "-" or "+")
+                    SetLedgerButtonSelected(row.expand, expanded)
+                    row.expand:Show()
+                end
             else
                 cell:SetText(column.format and column.format(value, data) or tostring(value or ""))
             end
             cell:Show()
-            x = x + column.width
+            x = x + widths[columnIndex]
         end
         for columnIndex = #columns + 1, MAX_COLUMNS do
             row.cells[columnIndex]:Hide()
@@ -866,6 +1194,8 @@ function UI:RefreshTable()
     for rowIndex = #rows + 1, #frame.rowPool do
         frame.rowPool[rowIndex]:Hide()
     end
+    frame.tableContent:SetHeight(math.max(1, rowOffset))
+    frame.scroll:UpdateScrollChildRect()
 end
 
 function UI:Show()
