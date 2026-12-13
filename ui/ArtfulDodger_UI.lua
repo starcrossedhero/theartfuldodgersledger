@@ -11,6 +11,7 @@ end
 
 local UI = {}
 ns.UI = UI
+local LedgerRows = ns.LedgerRows
 local frame
 local inspectFrame
 local activeView = "history"
@@ -153,46 +154,6 @@ local function UpdateSummary(f)
     local lines = math.floor(f.summary:GetStringHeight() / lineHeight + 0.5)
     local extra = math.max(0, lines - 2) * (lineHeight + 2)
     ApplyHeaderOffset(f, extra)
-end
-
-local function ItemQuantity(counts)
-    local total = 0
-    for _, count in pairs(counts or {}) do
-        total = total + (tonumber(count) or 0)
-    end
-    return total
-end
-
-local function ItemSummary(counts, names, links, pickCounts, samplePicks, approximate)
-    local items = {}
-    for id, count in pairs(counts or {}) do
-        local itemID, quantity = tonumber(id) or id, tonumber(count)
-        if type(itemID) == "number" and quantity and quantity > 0 then
-            local link = links and (links[id] or links[itemID])
-            local name = names and (names[id] or names[itemID])
-            if not name and type(link) == "string" then name = link:match("%[(.-)%]") end
-            local hits = tonumber(pickCounts and (pickCounts[id] or pickCounts[tostring(id)])) or 0
-            local averageQuantity = hits > 0 and quantity / hits or 1
-            items[#items + 1] = {
-                name = name or tostring(id),
-                id = itemID,
-                link = link,
-                count = quantity,
-                hits = hits,
-                samplePicks = samplePicks or 0,
-                averageQuantity = averageQuantity,
-                displayedQuantity = math.max(1, math.floor(averageQuantity + 0.5)),
-                dropRate = samplePicks and samplePicks > 0
-                    and (hits / samplePicks * 100) or nil,
-                dropRateApproximate = approximate,
-            }
-        end
-    end
-    table.sort(items, function(a, b)
-        if a.count == b.count then return a.name < b.name end
-        return a.count > b.count
-    end)
-    return items
 end
 
 local function ItemIcon(itemID)
@@ -360,127 +321,6 @@ local function SortClick(view, key, ascending)
         end
         UI:RefreshTable()
     end
-end
-
-local function GetRows(view)
-    local db, rows = Addon.db, {}
-    if view == "history" then
-        for _, entry in ipairs(db.recent or {}) do
-            rows[#rows + 1] = {
-                time = entry.t or 0,
-                name = entry.name or (entry.npc and tostring(entry.npc)) or "?",
-                zone = entry.zone or "",
-                subzone = entry.subzone or "",
-                outcome = entry.outcome or "Picked",
-                items = entry.items or 0,
-                copper = entry.copper or 0,
-            }
-        end
-    elseif view == "creatures" then
-        for _, entry in pairs(db.npcs or {}) do
-            if not entry.pocketless then
-                rows[#rows + 1] = {
-                    lootKey = entry,
-                    name = ns.ResolveNPCName(entry.npc, entry.name),
-                    diff = entry.diff or 0,
-                    picks = entry.picks or 0,
-                    copper = entry.copper or 0,
-                    avgCopper = (entry.picks or 0) > 0 and (entry.copper or 0) / entry.picks or 0,
-                    quantity = ItemQuantity(entry.items),
-                    itemSamplePicks = entry.itemSamplePicks or 0,
-                    loot = ItemSummary(entry.items, entry.itemNames, entry.itemLinks,
-                        entry.itemPicks, entry.itemSamplePicks or 0, entry.itemRatesApproximate),
-                }
-            end
-        end
-    elseif view == "locations" then
-        for mapKey, zones in pairs(db.locations or {}) do
-            if type(zones) == "table" then
-                for zoneKey, subzones in pairs(zones) do
-                    if type(subzones) == "table" then
-                        for subzoneKey, entry in pairs(subzones) do
-                            if type(entry) == "table" then
-                                rows[#rows + 1] = {
-                                    lootKey = entry,
-                                    mapID = entry.mapID or tonumber(mapKey) or 0,
-                                    zone = entry.zone or zoneKey,
-                                    subzone = entry.subzone or subzoneKey,
-                                    picks = entry.picks or 0,
-                                    copper = entry.copper or 0,
-                                    avgCopper = (entry.picks or 0) > 0
-                                        and (entry.copper or 0) / entry.picks or 0,
-                                    quantity = ItemQuantity(entry.items),
-                                    itemSamplePicks = entry.itemSamplePicks or 0,
-                                    loot = ItemSummary(entry.items, entry.itemNames, entry.itemLinks,
-                                        entry.itemPicks, entry.itemSamplePicks or 0,
-                                        entry.itemRatesApproximate),
-                                }
-                            end
-                        end
-                    end
-                end
-            end
-        end
-    end
-    if view == "containers" then
-        for itemKey, entry in pairs(db.containers or {}) do
-            if type(entry) == "table" then
-                local openings = tonumber(entry.openings) or 0
-                rows[#rows + 1] = {
-                    lootKey = entry,
-                    id = entry.id or tonumber(itemKey) or 0,
-                    name = entry.name or tostring(entry.id or itemKey),
-                    openings = openings,
-                    copper = entry.copper or 0,
-                    avgCopper = openings > 0 and (entry.copper or 0) / openings or 0,
-                    quantity = ItemQuantity(entry.items),
-                    itemSamplePicks = entry.itemSamplePicks or 0,
-                    loot = ItemSummary(entry.items, entry.itemNames, entry.itemLinks,
-                        entry.itemPicks, entry.itemSamplePicks or 0),
-                }
-            end
-            end
-    end
-    if view == "items" then
-        for itemKey, entry in pairs(db.items or {}) do
-            if type(entry) == "table" then
-                rows[#rows + 1] = {
-                    id = entry.id or tonumber(itemKey) or 0,
-                    name = entry.name or tostring(entry.id or itemKey),
-                    count = entry.count or 0,
-                    picks = entry.picks or 0,
-                    dropRate = (Addon.db.itemSamplePicks or 0) > 0
-                        and (entry.picks or 0) / Addon.db.itemSamplePicks * 100 or nil,
-                    dropRateApproximate = entry.dropRateApproximate,
-                    last = entry.last or 0,
-                    loot = { {
-                        id = entry.id or tonumber(itemKey) or 0,
-                        name = entry.name or tostring(entry.id or itemKey),
-                        link = entry.link,
-                        count = entry.count or 0,
-                    } },
-                }
-            end
-        end
-    end
-    return rows
-end
-
-local function SortRows(rows, sort)
-    table.sort(rows, function(a, b)
-        local av, bv = a[sort.key], b[sort.key]
-        if type(av) == "string" then av = av:lower() end
-        if type(bv) == "string" then bv = bv:lower() end
-        if av == bv then
-            local aTie = tostring(a.name or a.zone or "") .. tostring(a.subzone or "")
-            local bTie = tostring(b.name or b.zone or "") .. tostring(b.subzone or "")
-            return aTie < bTie
-        end
-        if av == nil then return false end
-        if bv == nil then return true end
-        if sort.ascending then return av < bv end
-        return av > bv
-    end)
 end
 
 function UI:Init()
@@ -912,8 +752,8 @@ function UI:RefreshTable()
         SetLedgerButtonSelected(button, sort.key == column.key)
     end
 
-    local rows = GetRows(activeView)
-    SortRows(rows, sort)
+    local rows = LedgerRows.GetRows(activeView)
+    LedgerRows.SortRows(rows, sort)
     local widths, totalWidth, lootColumn = {}, 0, nil
     for index, column in ipairs(columns) do
         widths[index] = column.width
