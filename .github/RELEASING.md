@@ -1,5 +1,7 @@
 # Releasing
 
+For development setup and database migrations, see [DEVELOPMENT.md](DEVELOPMENT.md).
+
 Merge the feature branch into `main` through a pull request before releasing.
 Then update your local `main` and create an annotated version tag from it:
 
