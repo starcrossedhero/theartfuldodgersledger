@@ -15,6 +15,7 @@ ArtfulDodger_Core.lua
 ArtfulDodger_Tooltips.lua
 ArtfulDodger_Stats.lua
 ui\ArtfulDodger_UI.lua
+ui\ArtfulDodger_Minimap.lua
 ui\ArtfulDodger_Map.lua
 ui\ArtfulDodger_Map.xml
 ArtfulDodger_Commands.lua
