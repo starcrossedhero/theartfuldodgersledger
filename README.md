@@ -7,7 +7,7 @@ The Artful Dodger's Ledger is a World of Warcraft addon for Rogues. It keeps an 
 - Records pickpocket attempts, copper, and items, with creature, difficulty, and location statistics.
 - Shows pickpocket status, estimated refresh timers, and optional loot summaries in unit tooltips.
 - Adds optional badges to target frames and nameplates, with configurable placement and size.
-- Displays pickpocket statistics on the world map.
+- Displays optional pickpocket statistics on the world map. Click a Haunts row to open its map and highlight its pin when map statistics are enabled.
 - Tracks lockbox and junkbox openings and provides an optional movable opener button.
 - Keeps persistent history and a separate summary for the current play session.
 - Builds a heist chronicle in the report from lifetime records and current-session totals, including the most profitable marks, busiest haunts, and common finds when available.

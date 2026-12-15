@@ -86,6 +86,8 @@ function LedgerRows.GetRows(view)
                                 rows[#rows + 1] = {
                                     lootKey = entry,
                                     mapID = entry.mapID or tonumber(mapKey) or 0,
+                                    positionX = entry.positionX,
+                                    positionY = entry.positionY,
                                     zone = entry.zone or zoneKey,
                                     subzone = entry.subzone or subzoneKey,
                                     picks = entry.picks or 0,

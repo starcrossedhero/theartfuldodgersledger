@@ -10,6 +10,8 @@ local provider
 local refreshPending = false
 local refreshGeneration = 0
 local mapShowHooked = false
+local locationZoomGeneration = 0
+local selectedLocation
 local MAP_PICKS = "Pockets Lifted"
 local MAP_GAINS = "Ill-Gotten Gains"
 local MAP_PURSE = "Typical Purse"
@@ -158,6 +160,7 @@ local function NewLocationAggregate(mapID, name)
 end
 
 local function AddToAggregate(aggregate, location, x, y)
+    if location == selectedLocation then aggregate.containsSelected = true end
     aggregate.picks = aggregate.picks + (tonumber(location.picks) or 0)
     aggregate.copper = aggregate.copper + (tonumber(location.copper) or 0)
     aggregate.itemSamplePicks = aggregate.itemSamplePicks + (tonumber(location.itemSamplePicks) or 0)
@@ -262,6 +265,11 @@ end
 
 function PinMixin:OnAcquired(location)
     self.location = location
+    if location == selectedLocation or location.containsSelected then
+        self.MarkerBackground:SetColorTexture(1, 0.1, 0.1, 1)
+    else
+        self.MarkerBackground:SetColorTexture(0.05, 0.05, 0.05, 0.9)
+    end
     local baseScale = self:GetMap():GetScaleForMinZoom()
     self:SetScalingLimits(1, baseScale, baseScale)
     self:ApplyCurrentScale()
@@ -384,6 +392,10 @@ function Map:Attach()
     WorldMapFrame:AddDataProvider(provider)
     if not mapShowHooked and type(WorldMapFrame.HookScript) == "function" then
         WorldMapFrame:HookScript("OnShow", function() Map:RefreshNow() end)
+        WorldMapFrame:HookScript("OnHide", function()
+            selectedLocation = nil
+            locationZoomGeneration = locationZoomGeneration + 1
+        end)
         mapShowHooked = true
     end
 end
@@ -405,6 +417,59 @@ function Map:RefreshNow()
     refreshGeneration = refreshGeneration + 1
     refreshPending = false
     if provider and provider:GetMap() then provider:RefreshAllData() end
+end
+
+function Map:OpenLocation(mapID, subzone, positionX, positionY, location)
+    mapID = tonumber(mapID)
+    if not mapID or mapID <= 0 then return end
+    locationZoomGeneration = locationZoomGeneration + 1
+    local generation = locationZoomGeneration
+    positionX, positionY = tonumber(positionX), tonumber(positionY)
+    if not positionX or not positionY
+        or positionX < MIN_MAP_COORDINATE or positionX > MAX_MAP_COORDINATE
+        or positionY < MIN_MAP_COORDINATE or positionY > MAX_MAP_COORDINATE then
+        positionX, positionY = nil, nil
+    end
+    if not (C_Map and type(C_Map.OpenWorldMap) == "function") then
+        Addon:Print("World map navigation is unavailable on this client.")
+        return
+    end
+
+    local previousLocation = selectedLocation
+    selectedLocation = location
+    local ok, err = pcall(C_Map.OpenWorldMap, mapID)
+    if not ok then
+        selectedLocation = previousLocation
+        Addon:Print(("Could not open map %d: %s"):format(mapID, tostring(err)))
+        return
+    end
+    self:RefreshNow()
+
+    if type(subzone) == "string" and subzone ~= "" and positionX then
+        C_Timer.After(0, function()
+            local worldMap = WorldMapFrame
+            if generation ~= locationZoomGeneration or not worldMap or not worldMap:IsShown()
+                or worldMap:GetMapID() ~= mapID then
+                return
+            end
+
+            if type(worldMap.GetScaleForMaxZoom) ~= "function" then
+                Addon:Print("World map zoom is unavailable on this client.")
+                return
+            end
+            local scale = worldMap:GetScaleForMaxZoom()
+            if type(worldMap.InstantPanAndZoom) == "function" then
+                worldMap:InstantPanAndZoom(scale, positionX, positionY, true)
+            elseif worldMap.ScrollContainer
+                and type(worldMap.ScrollContainer.InstantPanAndZoom) == "function"
+                and type(worldMap.PanTo) == "function" then
+                worldMap.ScrollContainer:InstantPanAndZoom(scale, positionX, positionY)
+                worldMap:PanTo(positionX, positionY)
+            else
+                Addon:Print("World map zoom is unavailable on this client.")
+            end
+        end)
+    end
 end
 
 function Map:Debug()
@@ -443,7 +508,7 @@ end
 
 function Map:Init()
     Addon:RegisterMessage(ns.Events.Loot.PickRecorded, self, "Refresh")
-    Addon:RegisterMessage(ns.Events.History.Reset, self, "Refresh")
+    Addon:RegisterMessage(ns.Events.History.Reset, self, "OnHistoryReset")
 
     self:Attach()
     local events = CreateFrame("Frame")
@@ -453,6 +518,12 @@ function Map:Init()
             self:Attach()
         end
     end)
+end
+
+function Map:OnHistoryReset()
+    selectedLocation = nil
+    locationZoomGeneration = locationZoomGeneration + 1
+    self:Refresh()
 end
 
 SLASH_ADLMAP1 = "/adlmap"

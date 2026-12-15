@@ -255,7 +255,7 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
     elseif activeView == "creatures" then
         frame.tableSummary:SetText("Marks whose pockets were lifted, with their haul and possible take")
     elseif activeView == "locations" then
-        frame.tableSummary:SetText("Locations of successful lifts, with gains and possible take")
+        frame.tableSummary:SetText("Click a row to reveal the location on the map.")
     elseif activeView == "items" then
         local description = "Goods lifted from pockets, with quantities and take rates"
         for _, item in ipairs(rows) do
@@ -290,6 +290,11 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
             row.hover = row:CreateTexture(nil, "HIGHLIGHT")
             row.hover:SetAllPoints(row)
             row.hover:SetColorTexture(0.58, 0.49, 0.28, 0.18)
+            row:SetScript("OnClick", function(self)
+                if self.mapID and self.mapID > 0 then
+                    ns.Map:OpenLocation(self.mapID, self.subzone, self.positionX, self.positionY, self.location)
+                end
+            end)
             row.cells = {}
             for cellIndex = 1, MAX_COLUMNS do
                 local cell = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
@@ -322,6 +327,11 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
         row:SetPoint("TOPRIGHT", frame.tableContent, "TOPRIGHT", 0, -rowOffset)
         row:SetHeight(rowHeight)
         rowOffset = rowOffset + rowHeight
+        row.mapID = activeView == "locations" and tonumber(data.mapID) or nil
+        row.subzone = activeView == "locations" and data.subzone or nil
+        row.positionX = activeView == "locations" and data.positionX or nil
+        row.positionY = activeView == "locations" and data.positionY or nil
+        row.location = activeView == "locations" and data.lootKey or nil
         row.bg:SetColorTexture(0.25, 0.20, 0.13, rowIndex % 2 == 0 and 0.24 or 0.08)
         row:Show()
         row.expand:Hide()
