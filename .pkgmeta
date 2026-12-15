@@ -1,4 +1,5 @@
 ignore:
+  - .luacheckrc
   - TheArtfulDodgersLedgerDev.toc
   - ArtfulDodger_DevGuard.lua
   - ui/ArtfulDodger_DevMap.xml

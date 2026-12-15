@@ -199,16 +199,16 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
     frame.tableMinWidth = totalWidth - widths[#columns] + minimumLastWidth
     frame.header:SetWidth(totalWidth)
     frame.tableContent:SetWidth(totalWidth)
-    local x = 0
+    local headerX = 0
     for index, button in ipairs(frame.headerButtons[activeView]) do
         button:ClearAllPoints()
-        button:SetPoint("LEFT", frame.header, "LEFT", x, 0)
+        button:SetPoint("LEFT", frame.header, "LEFT", headerX, 0)
         if index == #columns then
             button:SetPoint("RIGHT", frame.header, "RIGHT", 0, 0)
         else
             button:SetWidth(widths[index])
         end
-        x = x + widths[index]
+        headerX = headerX + widths[index]
     end
     LedgerTable.ResizeViewport(frame, frame:GetWidth())
     if activeView == "history" then
@@ -288,11 +288,11 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
         row.expand:Hide()
         for _, button in ipairs(row.lootButtons or {}) do button:Hide() end
 
-        local x = 0
+        local rowX = 0
         for columnIndex, column in ipairs(columns) do
             local cell = row.cells[columnIndex]
             cell:ClearAllPoints()
-            cell:SetPoint("LEFT", row, "TOPLEFT", x + 7, -ROW_HEIGHT / 2)
+            cell:SetPoint("LEFT", row, "TOPLEFT", rowX + 7, -ROW_HEIGHT / 2)
             if columnIndex == #columns then
                 cell:SetPoint("RIGHT", row, "TOPRIGHT", -5, -ROW_HEIGHT / 2)
             else
@@ -301,7 +301,7 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
             local value = data[column.key]
             if column.key == "loot" then
                 cell:SetText("")
-                RenderLoot(row, value, x + 7, activeView == "items", expanded, frame.lootMeasure)
+                RenderLoot(row, value, rowX + 7, activeView == "items", expanded, frame.lootMeasure)
                 if data.lootKey and #value > LOOT_PER_LINE then
                     row.expand.lootKey = data.lootKey
                     row.expand:ClearAllPoints()
@@ -314,7 +314,7 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
                 cell:SetText(column.format and column.format(value, data) or tostring(value or ""))
             end
             cell:Show()
-            x = x + widths[columnIndex]
+            rowX = rowX + widths[columnIndex]
         end
         for columnIndex = #columns + 1, MAX_COLUMNS do
             row.cells[columnIndex]:Hide()

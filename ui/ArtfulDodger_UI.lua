@@ -75,8 +75,6 @@ local function SetFolderTabSelected(tab, selected, extra)
     PositionFolderTab(tab, extra or 0)
 end
 
-local SUMMARY_LINE_HEIGHT = 12
-
 local function ApplyHeaderOffset(f, extra)
     if f.headerExtra == extra then return end
     f.headerExtra = extra

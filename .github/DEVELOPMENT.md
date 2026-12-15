@@ -14,6 +14,14 @@ At character select, enable **The Artful Dodger's Ledger [DEV]** and disable the
 
 Back up production saved variables before changing installations or configuring synchronization. Sync only the production file between devices, exit WoW on one device and let synchronization finish before playing on the other. The dev database starts empty; it is not synchronized or merged with production.
 
+## Lua linting
+
+Install [Luacheck](https://github.com/lunarmodules/luacheck), for example with `brew install luacheck` on macOS, then run `luacheck .` from the repository root. To check a single file, pass its path instead of `.`.
+
+The configuration uses Lua 5.1 globals and explicitly lists the WoW and addon globals used by this project. Add newly used WoW globals to `.luacheckrc` rather than disabling undefined-global warnings. Unused and shadowed `self` arguments are ignored; other unused arguments and shadowed variables are reported. Existing warnings make Luacheck exit nonzero.
+
+Linting does not verify that an API exists on every supported client or replace in-game validation.
+
 ## Database migrations
 
 When changing the saved database schema, increment `DB_VERSION` and add a function to `MIGRATIONS` in [ArtfulDodger_Database.lua](../ArtfulDodger_Database.lua), keyed by the target version. Each function receives the database from the previous version; migrations run in order, and the version advances only after each function succeeds. Make migrations safe to retry: a failed function can leave partial changes in memory. Databases newer than the running addon are rejected rather than replaced. Schemas older than version 4 are not supported.
