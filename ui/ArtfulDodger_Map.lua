@@ -265,10 +265,15 @@ end
 
 function PinMixin:OnAcquired(location)
     self.location = location
-    if location == selectedLocation or location.containsSelected then
-        self.MarkerBackground:SetColorTexture(1, 0.1, 0.1, 1)
+    local isSelected = location == selectedLocation or location.containsSelected
+    if isSelected then
+        self.MarkerBackground:SetColorTexture(0.65, 0.05, 0.15, 1)
+        self:SetSize(PIN_SIZE + 8, PIN_SIZE + 8)
+        self.Texture:SetSize(PIN_ICON_SIZE + 2, PIN_ICON_SIZE + 2)
     else
         self.MarkerBackground:SetColorTexture(0.05, 0.05, 0.05, 0.9)
+        self:SetSize(PIN_SIZE, PIN_SIZE)
+        self.Texture:SetSize(PIN_ICON_SIZE, PIN_ICON_SIZE)
     end
     local baseScale = self:GetMap():GetScaleForMinZoom()
     self:SetScalingLimits(1, baseScale, baseScale)
