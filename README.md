@@ -15,15 +15,13 @@ The Artful Dodger's Ledger is a World of Warcraft addon for Rogues. It keeps an 
 
 ## Install
 
-Download the ZIP from a release and extract it into the Retail AddOns directory:
 Download the ZIP from a release and extract it into the AddOns directory for your WoW client, for example:
-The addon only activates for Rogue characters. Supported client versions are listed in the TOC.
 
 ```text
 World of Warcraft/_retail_/Interface/AddOns/
 ```
 
-The extracted folder should be named `TheArtfulDodgersLedger` and contain `TheArtfulDodgersLedger.toc`. Restart the game or enable the addon from the character-select AddOns menu.
+The extracted folder should be named `TheArtfulDodgersLedger` and contain `TheArtfulDodgersLedger.toc`. Restart the game or enable the addon from the character-select AddOns menu. The addon only activates for Rogue characters; supported client versions are listed in the TOC.
 
 ## Commands
 
@@ -40,18 +38,13 @@ The extracted folder should be named `TheArtfulDodgersLedger` and contain `TheAr
 
 The main window can also be opened or closed from **The Artful Dodger's Ledger** entry in the AddOn Compartment or from its optional minimap button.
 
-The ledger uses a dark leather-and-brass treatment with highlighted tabs and sort columns. Tables expand with the window and can be scrolled horizontally when needed. Possible Take shows the three most common drops; use the plus button to see the rest. Its Chronicle remains selectable as plain text for copying.
+Display options are available under **Settings > AddOns > The Artful Dodger's Ledger**.
 
-Display options are available under **Settings > AddOns > The Artful Dodger's Ledger**. The addon only activates for Rogue characters; supported client versions are listed in the TOC.
-
-Badge positions default to Auto for new installations. Auto follows known default UI elements and falls back to the frame when those elements are unavailable. Existing position settings are preserved, and Auto can be selected in the display options.
-
-EllesmereUI target frames and nameplates are supported; use the badge position and offset settings to adjust their placement.
+Badge placement can be adjusted in the display options, including when using EllesmereUI target frames and nameplates.
 
 ## Mark census
 
-The addon includes a default seed list of NPCs known to have pockets, but treats the data it records itself as the source of truth.
-An optional display setting marks unknown hostile NPCs of all creature types as possible marks; it is off by default.
+The addon remembers which NPCs have pockets. An optional display setting marks unknown hostile NPCs as possible marks; it is off by default.
 
 ## License
 

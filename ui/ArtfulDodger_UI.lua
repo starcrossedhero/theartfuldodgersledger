@@ -25,11 +25,21 @@ local sortState = {
 }
 
 local TABLE_WIDTH = 840
+local FOLDER_EDGE = 8
+local FOLDER_LEFT = 11
+local PANEL_TOP = 94
+local TAB_TOP = 64
+local INACTIVE_TAB_OFFSET = 5
+local SELECTED_TAB_HEIGHT = 30
+local INACTIVE_TAB_HEIGHT = 21
 
-local FOLDER_COLOR = { 0.78, 0.66, 0.41 }
-local FOLDER_EDGE = 4
+local PAPER_TEXTURE = "Interface\\AchievementFrame\\UI-Achievement-Parchment-Horizontal"
+local PAPER_COLOR = { 1, 1, 1 }
+local PAPER_SCALE = 2048
+local PAPER_U_ORIGIN, PAPER_V_ORIGIN = 0.10, 0.15
+local LEDGER_ICON = "Interface\\Icons\\INV_Misc_Bag_10"
+ns.LedgerIcon = LEDGER_ICON
 
--- Manila folder tab: the selected tab is taller and shares the folder's color so it merges into the frame.
 local function CreateFolderTab(parent)
     local tab = CreateFrame("Button", nil, parent)
     local label = tab:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -39,10 +49,12 @@ local function CreateFolderTab(parent)
     tab:SetFontString(label)
     tab.background = tab:CreateTexture(nil, "BACKGROUND")
     tab.background:SetAllPoints()
+    tab.background:SetTexture(PAPER_TEXTURE)
+    tab.background:SetVertexColor(unpack(PAPER_COLOR))
     tab.shade = tab:CreateTexture(nil, "ARTWORK")
     tab.shade:SetPoint("TOPLEFT")
     tab.shade:SetPoint("TOPRIGHT")
-    tab.shade:SetHeight(1)
+    tab.shade:SetHeight(2)
     local highlight = tab:CreateTexture(nil, "HIGHLIGHT")
     highlight:SetAllPoints()
     highlight:SetColorTexture(1, 0.95, 0.75, 0.18)
@@ -52,33 +64,47 @@ end
 local function PositionFolderTab(tab, extra)
     tab:ClearAllPoints()
     if tab.selected then
-        tab:SetPoint("TOPLEFT", tab:GetParent(), "TOPLEFT", tab.tabX, -64 - extra)
-        tab:SetHeight(30)
+        tab:SetPoint("TOPLEFT", tab:GetParent(), "TOPLEFT", tab.tabX, -TAB_TOP - extra)
+        tab:SetHeight(SELECTED_TAB_HEIGHT)
     else
-        tab:SetPoint("TOPLEFT", tab:GetParent(), "TOPLEFT", tab.tabX, -69 - extra)
-        tab:SetHeight(21)
+        tab:SetPoint("TOPLEFT", tab:GetParent(), "TOPLEFT", tab.tabX, -TAB_TOP - INACTIVE_TAB_OFFSET - extra)
+        tab:SetHeight(INACTIVE_TAB_HEIGHT)
     end
 end
 
 local function SetFolderTabSelected(tab, selected, extra)
     tab.selected = selected
-    local r, g, b = unpack(FOLDER_COLOR)
     if selected then
-        tab.background:SetColorTexture(r, g, b, 1)
-        tab.shade:SetColorTexture(1, 0.93, 0.72, 0.6)
-        tab:GetFontString():SetTextColor(0.16, 0.09, 0.03)
+        tab.shade:SetColorTexture(0.42, 0.12, 0.06, 0.95)
+        tab:GetFontString():SetTextColor(0.35, 0.08, 0.04)
     else
-        tab.background:SetColorTexture(r * 0.62, g * 0.62, b * 0.62, 1)
-        tab.shade:SetColorTexture(0, 0, 0, 0.35)
-        tab:GetFontString():SetTextColor(0.97, 0.88, 0.62)
+        tab.shade:SetColorTexture(0.78, 0.65, 0.41, 0.45)
+        tab:GetFontString():SetTextColor(0.16, 0.09, 0.03)
     end
     PositionFolderTab(tab, extra or 0)
+end
+
+-- Map the tabs and folder to one continuous sheet of parchment.
+local function UpdatePaperTexture(f)
+    local paperWidth = f.folderPaper:GetWidth()
+    local tabSpace = PANEL_TOP - FOLDER_EDGE - TAB_TOP
+    local paperHeight = f.folderPaper:GetHeight()
+    f.folderPaper:SetTexCoord(PAPER_U_ORIGIN, PAPER_U_ORIGIN + paperWidth / PAPER_SCALE,
+        PAPER_V_ORIGIN + tabSpace / PAPER_SCALE, PAPER_V_ORIGIN + (tabSpace + paperHeight) / PAPER_SCALE)
+    for _, tab in pairs(f.tabs) do
+        local left = tab.tabX - (FOLDER_LEFT - FOLDER_EDGE)
+        local top = tab.selected and 0 or INACTIVE_TAB_OFFSET
+        local height = tab.selected and SELECTED_TAB_HEIGHT or INACTIVE_TAB_HEIGHT
+        tab.background:SetTexCoord(PAPER_U_ORIGIN + left / PAPER_SCALE,
+            PAPER_U_ORIGIN + (left + tab:GetWidth()) / PAPER_SCALE,
+            PAPER_V_ORIGIN + top / PAPER_SCALE, PAPER_V_ORIGIN + (top + height) / PAPER_SCALE)
+    end
 end
 
 local function ApplyHeaderOffset(f, extra)
     if f.headerExtra == extra then return end
     f.headerExtra = extra
-    f.panel:SetPoint("TOPLEFT", f, "TOPLEFT", 11, -94 - extra)
+    f.panel:SetPoint("TOPLEFT", f, "TOPLEFT", FOLDER_LEFT, -PANEL_TOP - extra)
     for _, tab in pairs(f.tabs) do
         PositionFolderTab(tab, extra)
     end
@@ -99,6 +125,7 @@ local function UpdateSummary(f)
     local lines = math.floor(f.summary:GetStringHeight() / lineHeight + 0.5)
     local extra = math.max(0, lines - 2) * (lineHeight + 2)
     ApplyHeaderOffset(f, extra)
+    UpdatePaperTexture(f)
 end
 
 local COLUMNS = {
@@ -214,8 +241,31 @@ function UI:Create()
     f:SetBackdropColor(0.42, 0.32, 0.22, 1)
     f:SetBackdropBorderColor(0.72, 0.60, 0.40, 1)
 
+    local seal = f:CreateTexture(nil, "ARTWORK")
+    seal:SetSize(26, 26)
+    seal:SetPoint("TOPLEFT", 14, -8)
+    seal:SetTexture(LEDGER_ICON)
+    local sealMask = f:CreateMaskTexture()
+    sealMask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+    sealMask:SetAllPoints(seal)
+    seal:AddMaskTexture(sealMask)
+    local sealBorder = f:CreateTexture(nil, "BORDER")
+    sealBorder:SetSize(30, 30)
+    sealBorder:SetPoint("CENTER", seal)
+    sealBorder:SetColorTexture(0.72, 0.60, 0.40, 1)
+    local sealBorderMask = f:CreateMaskTexture()
+    sealBorderMask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+    sealBorderMask:SetAllPoints(sealBorder)
+    sealBorder:AddMaskTexture(sealBorderMask)
+    local rogueMark = f:CreateTexture(nil, "OVERLAY")
+    rogueMark:SetSize(13, 13)
+    rogueMark:SetPoint("BOTTOMRIGHT", seal, "BOTTOMRIGHT", 3, -2)
+    rogueMark:SetTexture("Interface\\Icons\\Ability_Sap")
+
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    title:SetPoint("TOPLEFT", 14, -12)
+    title:SetPoint("TOPLEFT", 48, -12)
+    title:SetPoint("TOPRIGHT", f, "TOPRIGHT", -40, -12)
+    title:SetJustifyH("LEFT")
     title:SetText(Addon.title)
 
     CreateFrame("Button", nil, f, "UIPanelCloseButton"):SetPoint("TOPRIGHT", -2, -2)
@@ -230,30 +280,35 @@ function UI:Create()
     f.summaryMeasure = f:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     f.summaryMeasure:Hide()
 
-    local panel = f:CreateTexture(nil, "BACKGROUND", nil, 1)
+    local panel = f:CreateTexture(nil, "ARTWORK", nil, 1)
     f.panel = panel
-    panel:SetPoint("TOPLEFT", 11, -94)
-    panel:SetPoint("BOTTOMRIGHT", -27, 38)
-    panel:SetColorTexture(0.035, 0.03, 0.025, 0.83)
+    panel:SetPoint("TOPLEFT", FOLDER_LEFT, -PANEL_TOP)
+    panel:SetPoint("BOTTOMRIGHT", -27, 50)
+    panel:SetColorTexture(0.035, 0.03, 0.025, 0.80)
 
-    -- Manila folder frame around the table; the selected tab covers the top edge.
-    local topEdge = f:CreateTexture(nil, "BORDER")
-    topEdge:SetPoint("TOPLEFT", panel, "TOPLEFT", -FOLDER_EDGE, FOLDER_EDGE)
-    topEdge:SetPoint("BOTTOMRIGHT", panel, "TOPRIGHT", FOLDER_EDGE, 0)
-    topEdge:SetColorTexture(unpack(FOLDER_COLOR))
-    local bottomEdge = f:CreateTexture(nil, "BORDER")
-    bottomEdge:SetPoint("TOPLEFT", panel, "BOTTOMLEFT", -FOLDER_EDGE, 0)
-    bottomEdge:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", FOLDER_EDGE, -FOLDER_EDGE)
-    bottomEdge:SetColorTexture(unpack(FOLDER_COLOR))    local leftEdge = f:CreateTexture(nil, "BORDER")
-    leftEdge:SetPoint("TOPRIGHT", panel, "TOPLEFT")
-    leftEdge:SetPoint("BOTTOMRIGHT", panel, "BOTTOMLEFT")
-    leftEdge:SetWidth(FOLDER_EDGE)
-    leftEdge:SetColorTexture(unpack(FOLDER_COLOR))
-    local rightEdge = f:CreateTexture(nil, "BORDER")
-    rightEdge:SetPoint("TOPLEFT", panel, "TOPRIGHT")
-    rightEdge:SetPoint("BOTTOMLEFT", panel, "BOTTOMRIGHT")
-    rightEdge:SetWidth(FOLDER_EDGE)
-    rightEdge:SetColorTexture(unpack(FOLDER_COLOR))
+    local paper = f:CreateTexture(nil, "ARTWORK")
+    f.folderPaper = paper
+    paper:SetPoint("TOPLEFT", panel, "TOPLEFT", -FOLDER_EDGE, FOLDER_EDGE)
+    paper:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", FOLDER_EDGE, -FOLDER_EDGE)
+    paper:SetTexture(PAPER_TEXTURE)
+    paper:SetVertexColor(unpack(PAPER_COLOR))
+
+    -- Thin ink-colored edges leave the paper visible around the dark ledger.
+    local bottomEdge = f:CreateTexture(nil, "ARTWORK", nil, 2)
+    bottomEdge:SetPoint("BOTTOMLEFT", paper, "BOTTOMLEFT")
+    bottomEdge:SetPoint("BOTTOMRIGHT", paper, "BOTTOMRIGHT")
+    bottomEdge:SetHeight(1)
+    bottomEdge:SetColorTexture(0.35, 0.25, 0.14, 0.8)
+    local leftEdge = f:CreateTexture(nil, "ARTWORK", nil, 2)
+    leftEdge:SetPoint("TOPLEFT", paper, "TOPLEFT")
+    leftEdge:SetPoint("BOTTOMLEFT", paper, "BOTTOMLEFT")
+    leftEdge:SetWidth(1)
+    leftEdge:SetColorTexture(0.35, 0.25, 0.14, 0.8)
+    local rightEdge = f:CreateTexture(nil, "ARTWORK", nil, 2)
+    rightEdge:SetPoint("TOPRIGHT", paper, "TOPRIGHT")
+    rightEdge:SetPoint("BOTTOMRIGHT", paper, "BOTTOMRIGHT")
+    rightEdge:SetWidth(1)
+    rightEdge:SetColorTexture(0.35, 0.25, 0.14, 0.8)
 
     f.tabs = {}
     local tabSpecs = {
@@ -275,6 +330,7 @@ function UI:Create()
         f.tabs[spec.id] = tab
         tabX = tabX + spec.width + 4
     end
+
     f:SetResizeBounds(tabX - 4 + 50, 420, 1400, 1200)
 
     f.headerScroll = CreateFrame("ScrollFrame", nil, f)
@@ -303,7 +359,8 @@ function UI:Create()
 
     f.scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
     f.scroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -126)
-    f.scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -53, 60)
+    f.scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -53, 72)
+    f.scroll.ScrollBar:SetPoint("TOPLEFT", f.scroll, "TOPRIGHT", 6, 12)
     f.tableContent = CreateFrame("Frame", nil, f.scroll)
     f.tableContent:SetSize(TABLE_WIDTH, 1)
     f.scroll:SetScrollChild(f.tableContent)
@@ -312,8 +369,8 @@ function UI:Create()
     f.lootMeasure:Hide()
 
     f.horizontalScroll = CreateFrame("Slider", nil, f)
-    f.horizontalScroll:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 32, 41)
-    f.horizontalScroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -52, 41)
+    f.horizontalScroll:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 32, 53)
+    f.horizontalScroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -52, 53)
     f.horizontalScroll:SetHeight(18)
     f.horizontalScroll:SetOrientation("HORIZONTAL")
     f.horizontalScroll:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
@@ -396,7 +453,7 @@ function UI:Create()
 
     f.reportScroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
     f.reportScroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -98)
-    f.reportScroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -53, 42)
+    f.reportScroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -53, 54)
     f.editBox = CreateFrame("EditBox", nil, f.reportScroll)
     f.editBox:SetMultiLine(true)
     f.editBox:SetFontObject(ChatFontNormal)
@@ -489,6 +546,7 @@ function UI:SetView(view)
     for id, tab in pairs(frame.tabs) do
         SetFolderTabSelected(tab, id == view, frame.headerExtra or 0)
     end
+    UpdatePaperTexture(frame)
     if isReport then self:Refresh() else self:RefreshTable() end
 end
 

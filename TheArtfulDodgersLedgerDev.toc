@@ -1,7 +1,7 @@
 ## Interface: 120105, 16001, 11509
 ## Title: The Artful Dodger's Ledger [DEV]
 ## Notes: Development build; tracks separate testing data
-## IconTexture: Interface\Icons\INV_Misc_Coin_01
+## IconTexture: Interface\Icons\INV_Misc_Bag_10
 ## SavedVariables: ArtfulDodgerDevDB
 ## Author: starcrossedhero
 ## Version: development

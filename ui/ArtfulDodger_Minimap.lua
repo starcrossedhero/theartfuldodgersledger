@@ -50,7 +50,7 @@ local function CreateMinimapButton()
     button:RegisterForDrag("RightButton")
     button:RegisterForClicks("LeftButtonUp")
     local icon = button:CreateTexture(nil, "ARTWORK")
-    icon:SetTexture("Interface\\Icons\\INV_Misc_Coin_01")
+    icon:SetTexture(ns.LedgerIcon)
     button.icon = icon
     icon:SetSize(20, 20)
     icon:ClearAllPoints()
