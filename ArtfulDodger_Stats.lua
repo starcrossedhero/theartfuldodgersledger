@@ -262,12 +262,13 @@ end
 
 function Stats:BuildReport()
     local db, out = Addon.db, {}
+    local rowLimit = 15
     AddChronicle(out, db, session)
 
     out[#out + 1] = "RECENT JOBS"
     out[#out + 1] = ""
     local recentRows = {}
-    for i = #db.recent, math.max(1, #db.recent - 14), -1 do
+    for i = #db.recent, math.max(1, #db.recent - rowLimit + 1), -1 do
         local e = db.recent[i]
         local row = e.npc and db.npcs[Addon.NpcKey(e.npc, e.diff)]
         local name = ns.ResolveNPCName(e.npc, e.name, row and row.name)
@@ -283,14 +284,15 @@ function Stats:BuildReport()
     out[#out + 1] = ""
     local rows = Stats:GetSortedRows("copper")
     local markRows = {}
+    local markCount = math.min(#rows, rowLimit)
     local showDifficulty = false
-    for i = 1, math.min(#rows, 40) do
+    for i = 1, markCount do
         if (tonumber(rows[i].diff) or 0) ~= 0 then showDifficulty = true; break end
     end
     local headers = { "mark" }
     if showDifficulty then headers[#headers + 1] = "diff" end
     headers[#headers + 1], headers[#headers + 2] = "picks", "copper"
-    for i = 1, math.min(#rows, 40) do
+    for i = 1, markCount do
         local r = rows[i]
         local markRow = { ns.ResolveNPCName(r.npc, r.name) }
         if showDifficulty then markRow[#markRow + 1] = tostring(r.diff or 0) end
