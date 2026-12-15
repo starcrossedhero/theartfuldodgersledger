@@ -114,6 +114,10 @@ local function UpdatePaperTexture(f)
     local paperHeight = f.folderPaper:GetHeight()
     f.folderPaper:SetTexCoord(PAPER_U_ORIGIN, PAPER_U_ORIGIN + paperWidth / PAPER_SCALE,
         PAPER_V_ORIGIN + tabSpace / PAPER_SCALE, PAPER_V_ORIGIN + (tabSpace + paperHeight) / PAPER_SCALE)
+    if f.reportPaper then
+        f.reportPaper:SetTexCoord(PAPER_U_ORIGIN, PAPER_U_ORIGIN + f.panel:GetWidth() / PAPER_SCALE,
+            PAPER_V_ORIGIN, PAPER_V_ORIGIN + f.panel:GetHeight() / PAPER_SCALE)
+    end
     for _, tab in pairs(f.tabs) do
         local left = tab.tabX - (FOLDER_LEFT - FOLDER_EDGE)
         local top = tab.selected and 0 or INACTIVE_TAB_OFFSET
@@ -134,7 +138,7 @@ local function ApplyHeaderOffset(f, extra)
     f.headerScroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -98 - extra)
     f.headerScroll:SetPoint("TOPRIGHT", f, "TOPRIGHT", -53, -98 - extra)
     f.scroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -126 - extra)
-    f.reportScroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -98 - extra)
+    f.reportScroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -120 - extra)
 end
 
 -- Each summary line stays whole when it fits; otherwise it splits at its " | " divider.
@@ -308,6 +312,12 @@ function UI:Create()
     panel:SetPoint("TOPLEFT", FOLDER_LEFT, -PANEL_TOP)
     panel:SetPoint("BOTTOMRIGHT", -27, 50)
     panel:SetColorTexture(0.035, 0.03, 0.025, 0.80)
+
+    f.reportPaper = f:CreateTexture(nil, "ARTWORK", nil, 2)
+    f.reportPaper:SetAllPoints(panel)
+    f.reportPaper:SetTexture(PAPER_TEXTURE)
+    f.reportPaper:SetVertexColor(0.65, 0.52, 0.36, 0.14)
+    f.reportPaper:Hide()
 
     local paper = f:CreateTexture(nil, "ARTWORK")
     f.folderPaper = paper
@@ -483,8 +493,45 @@ function UI:Create()
         if f:GetWidth() ~= f.resizeStartWidth then UI:RefreshTable() end
     end)
 
+    f.reportDecoration = CreateFrame("Frame", nil, f)
+    f.reportDecoration:SetPoint("TOPLEFT", panel, "TOPLEFT", 4, -3)
+    f.reportDecoration:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -4, -3)
+    f.reportDecoration:SetHeight(20)
+    local flourish = f.reportDecoration:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    flourish:SetPoint("CENTER")
+    flourish:SetText("~")
+    flourish:SetTextColor(0.68, 0.49, 0.30, 0.8)
+    local flourishLeft = f.reportDecoration:CreateTexture(nil, "ARTWORK")
+    flourishLeft:SetPoint("RIGHT", flourish, "LEFT", -5, 0)
+    flourishLeft:SetSize(64, 1)
+    flourishLeft:SetColorTexture(0.60, 0.43, 0.27, 0.5)
+    local flourishRight = f.reportDecoration:CreateTexture(nil, "ARTWORK")
+    flourishRight:SetPoint("LEFT", flourish, "RIGHT", 5, 0)
+    flourishRight:SetSize(64, 1)
+    flourishRight:SetColorTexture(0.60, 0.43, 0.27, 0.5)
+
+    local stampBorder = f.reportDecoration:CreateTexture(nil, "ARTWORK")
+    stampBorder:SetSize(20, 20)
+    stampBorder:SetPoint("RIGHT", -4, 0)
+    stampBorder:SetColorTexture(0.62, 0.29, 0.18, 0.7)
+    local stampBorderMask = f.reportDecoration:CreateMaskTexture()
+    stampBorderMask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+    stampBorderMask:SetAllPoints(stampBorder)
+    stampBorder:AddMaskTexture(stampBorderMask)
+    local stamp = f.reportDecoration:CreateTexture(nil, "OVERLAY")
+    stamp:SetSize(16, 16)
+    stamp:SetPoint("CENTER", stampBorder)
+    stamp:SetTexture("Interface\\Icons\\INV_Inscription_Tradeskill01")
+    stamp:SetDesaturated(true)
+    stamp:SetVertexColor(0.72, 0.42, 0.29, 0.8)
+    local stampMask = f.reportDecoration:CreateMaskTexture()
+    stampMask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+    stampMask:SetAllPoints(stamp)
+    stamp:AddMaskTexture(stampMask)
+    f.reportDecoration:Hide()
+
     f.reportScroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
-    f.reportScroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -98)
+    f.reportScroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -120)
     f.reportScroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -53, 54)
     f.editBox = CreateFrame("EditBox", nil, f.reportScroll)
     f.editBox:SetMultiLine(true)
@@ -545,6 +592,8 @@ function UI:SetView(view)
     frame.copyButton:SetText("Copy Report")
     local isReport = view == "report"
     if isReport then
+        frame.reportPaper:Show()
+        frame.reportDecoration:Show()
         local _, fontSize, fontFlags = ChatFontNormal:GetFont()
         frame.editBox:SetFont("Interface\\AddOns\\" .. addonName .. "\\fonts\\IBMPlexMono-Medium.ttf", fontSize, fontFlags)
         frame.headerScroll:Hide()
@@ -555,6 +604,8 @@ function UI:SetView(view)
         frame.tableSummary:Hide()
         frame.reportInfo:Show()
     else
+        frame.reportPaper:Hide()
+        frame.reportDecoration:Hide()
         frame.headerScroll:Show()
         frame.scroll:Show()
         frame.reportScroll:Hide()
