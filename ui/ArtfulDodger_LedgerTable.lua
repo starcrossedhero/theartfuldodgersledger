@@ -8,6 +8,13 @@ local LedgerRows = ns.LedgerRows
 local ROW_HEIGHT = 24
 local MAX_COLUMNS = 8
 local LOOT_PER_LINE = 3
+local FOOTER_COLUMNS = {
+    history = { items = "items", copper = "copper" },
+    creatures = { picks = "picks", copper = "copper", avgCopper = "avgCopper", quantity = "quantity" },
+    locations = { picks = "picks", copper = "copper", avgCopper = "avgCopper", quantity = "quantity" },
+    items = { count = "count" },
+    containers = { openings = "openings", copper = "copper", avgCopper = "avgCopper", quantity = "quantity" },
+}
 local expandedLoot = setmetatable({}, { __mode = "k" })
 
 function LedgerTable.CreateButton(parent)
@@ -49,11 +56,14 @@ function LedgerTable.ResizeViewport(f, width)
     local tableWidth = math.max(f.tableMinWidth, viewportWidth)
     f.header:SetWidth(tableWidth)
     f.tableContent:SetWidth(tableWidth)
+    f.tableFooterContent:SetWidth(tableWidth)
     f.scroll:UpdateScrollChildRect()
     f.headerScroll:UpdateScrollChildRect()
+    f.tableFooter:UpdateScrollChildRect()
     local maxScroll = math.max(0, tableWidth - viewportWidth)
     f.horizontalScroll:SetMinMaxValues(0, maxScroll)
     f.horizontalScroll:SetValue(math.min(f.horizontalScroll:GetValue(), maxScroll))
+    f.tableFooter:SetHorizontalScroll(f.horizontalScroll:GetValue())
     f.UpdateHorizontalButtons()
     if maxScroll > 0 then f.horizontalScroll:Show() else f.horizontalScroll:Hide() end
 end
@@ -147,6 +157,11 @@ local function RenderLoot(row, items, x, compact, expanded, measure)
     end
 end
 
+local function FooterText(column, totals, key)
+    local value = totals[key]
+    return column.format and column.format(value, totals) or tostring(value)
+end
+
 function LedgerTable.Refresh(frame, activeView, columns, sort)
     if not frame or activeView == "report" then return end
 
@@ -159,9 +174,19 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
 
     local rows = LedgerRows.GetRows(activeView)
     LedgerRows.SortRows(rows, sort)
+    local footerTotals = ns.Stats:GetFooterTotals(activeView)
+    local footerColumns = FOOTER_COLUMNS[activeView]
+    for _, row in ipairs(frame.tableFooter.rows) do
+        for _, cell in ipairs(row.cells) do cell:Hide() end
+    end
     local widths, totalWidth, lootColumn = {}, 0, nil
     for index, column in ipairs(columns) do
         widths[index] = column.width
+        local cellKey = footerColumns[column.key]
+        if cellKey then
+            frame.lootMeasure:SetText(FooterText(column, footerTotals, cellKey))
+            widths[index] = math.max(widths[index], math.ceil(frame.lootMeasure:GetStringWidth()) + 12)
+        end
         if column.key == "loot" and activeView ~= "items" then lootColumn = index end
     end
     if lootColumn then
@@ -207,6 +232,20 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
             button:SetPoint("RIGHT", frame.header, "RIGHT", 0, 0)
         else
             button:SetWidth(widths[index])
+        end
+        local cellKey = footerColumns[columns[index].key]
+        if cellKey then
+            local row = frame.tableFooter.rows[1]
+            local cell = row.cells[index]
+            cell:ClearAllPoints()
+            cell:SetPoint("LEFT", row, "LEFT", headerX + 7, 0)
+            if index == #columns then
+                cell:SetPoint("RIGHT", row, "RIGHT", -5, 0)
+            else
+                cell:SetWidth(widths[index] - 12)
+            end
+            cell:SetText(FooterText(columns[index], footerTotals, cellKey))
+            cell:Show()
         end
         headerX = headerX + widths[index]
     end

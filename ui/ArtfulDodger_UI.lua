@@ -27,8 +27,8 @@ local sortState = {
 local TABLE_WIDTH = 840
 local FOLDER_EDGE = 8
 local FOLDER_LEFT = 11
-local PANEL_TOP = 94
-local TAB_TOP = 64
+local PANEL_TOP = 72
+local TAB_TOP = 42
 local INACTIVE_TAB_OFFSET = 5
 local SELECTED_TAB_HEIGHT = 30
 local INACTIVE_TAB_HEIGHT = 21
@@ -76,18 +76,18 @@ local function CreateFolderTab(parent)
     return tab
 end
 
-local function PositionFolderTab(tab, extra)
+local function PositionFolderTab(tab)
     tab:ClearAllPoints()
     if tab.selected then
-        tab:SetPoint("TOPLEFT", tab:GetParent(), "TOPLEFT", tab.tabX, -TAB_TOP - extra)
+        tab:SetPoint("TOPLEFT", tab:GetParent(), "TOPLEFT", tab.tabX, -TAB_TOP)
         tab:SetHeight(SELECTED_TAB_HEIGHT)
     else
-        tab:SetPoint("TOPLEFT", tab:GetParent(), "TOPLEFT", tab.tabX, -TAB_TOP - INACTIVE_TAB_OFFSET - extra)
+        tab:SetPoint("TOPLEFT", tab:GetParent(), "TOPLEFT", tab.tabX, -TAB_TOP - INACTIVE_TAB_OFFSET)
         tab:SetHeight(INACTIVE_TAB_HEIGHT)
     end
 end
 
-local function SetFolderTabSelected(tab, selected, extra)
+local function SetFolderTabSelected(tab, selected)
     tab.selected = selected
     if selected then
         tab.tint:SetColorTexture(1, 0.84, 0.56, 0.26)
@@ -104,7 +104,7 @@ local function SetFolderTabSelected(tab, selected, extra)
         tab.icon:SetVertexColor(0.55, 0.46, 0.34)
         tab:GetFontString():SetTextColor(0.16, 0.09, 0.03)
     end
-    PositionFolderTab(tab, extra or 0)
+    PositionFolderTab(tab)
 end
 
 -- Map the tabs and folder to one continuous sheet of parchment.
@@ -126,33 +126,6 @@ local function UpdatePaperTexture(f)
             PAPER_U_ORIGIN + (left + tab:GetWidth()) / PAPER_SCALE,
             PAPER_V_ORIGIN + top / PAPER_SCALE, PAPER_V_ORIGIN + (top + height) / PAPER_SCALE)
     end
-end
-
-local function ApplyHeaderOffset(f, extra)
-    if f.headerExtra == extra then return end
-    f.headerExtra = extra
-    f.panel:SetPoint("TOPLEFT", f, "TOPLEFT", FOLDER_LEFT, -PANEL_TOP - extra)
-    for _, tab in pairs(f.tabs) do
-        PositionFolderTab(tab, extra)
-    end
-    f.headerScroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -98 - extra)
-    f.headerScroll:SetPoint("TOPRIGHT", f, "TOPRIGHT", -53, -98 - extra)
-    f.scroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -126 - extra)
-    f.reportScroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -120 - extra)
-end
-
--- Each summary line stays whole when it fits; otherwise it splits at its " | " divider.
-local function UpdateSummary(f)
-    if not f.summaryLines or not f.reportScroll then return end
-    f.summary:SetWidth(f:GetWidth() - 28)
-    f.summary:SetText(table.concat(f.summaryLines, "\n"))
-    -- Let the engine wrap and measure the real text; coin icons make manual width estimates unreliable.
-    f.summaryMeasure:SetText("X")
-    local lineHeight = math.max(1, f.summaryMeasure:GetStringHeight())
-    local lines = math.floor(f.summary:GetStringHeight() / lineHeight + 0.5)
-    local extra = math.max(0, lines - 2) * (lineHeight + 2)
-    ApplyHeaderOffset(f, extra)
-    UpdatePaperTexture(f)
 end
 
 local COLUMNS = {
@@ -297,16 +270,6 @@ function UI:Create()
 
     CreateFrame("Button", nil, f, "UIPanelCloseButton"):SetPoint("TOPRIGHT", -2, -2)
 
-    f.summary = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.summary:SetPoint("TOPLEFT", 14, -40)
-    f.summary:SetJustifyH("LEFT")
-    f.summary:SetWordWrap(true)
-    f.summary:SetNonSpaceWrap(false)
-    f.summary:SetSpacing(2)
-    f.summary:SetTextColor(0.86, 0.81, 0.68)
-    f.summaryMeasure = f:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    f.summaryMeasure:Hide()
-
     local panel = f:CreateTexture(nil, "ARTWORK", nil, 1)
     f.panel = panel
     panel:SetPoint("TOPLEFT", FOLDER_LEFT, -PANEL_TOP)
@@ -376,8 +339,8 @@ function UI:Create()
     f:SetResizeBounds(tabX - 4 + 50, 420, 1400, 1200)
 
     f.headerScroll = CreateFrame("ScrollFrame", nil, f)
-    f.headerScroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -98)
-    f.headerScroll:SetPoint("TOPRIGHT", f, "TOPRIGHT", -53, -98)
+    f.headerScroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -76)
+    f.headerScroll:SetPoint("TOPRIGHT", f, "TOPRIGHT", -53, -76)
     f.headerScroll:SetHeight(24)
     f.header = CreateFrame("Frame", nil, f.headerScroll)
     f.header:SetSize(TABLE_WIDTH, 24)
@@ -400,12 +363,45 @@ function UI:Create()
     end
 
     f.scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
-    f.scroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -126)
-    f.scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -53, 72)
+    f.scroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -104)
+    f.scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -53, 120)
     f.scroll.ScrollBar:SetPoint("TOPLEFT", f.scroll, "TOPRIGHT", 6, 12)
     f.tableContent = CreateFrame("Frame", nil, f.scroll)
     f.tableContent:SetSize(TABLE_WIDTH, 1)
     f.scroll:SetScrollChild(f.tableContent)
+    f.tableFooter = CreateFrame("ScrollFrame", nil, f)
+    f.tableFooter:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 72)
+    f.tableFooter:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -53, 72)
+    f.tableFooter:SetHeight(24)
+    f.tableFooterContent = CreateFrame("Frame", nil, f.tableFooter)
+    f.tableFooterContent:SetSize(TABLE_WIDTH, 24)
+    f.tableFooter:SetScrollChild(f.tableFooterContent)
+    local footerRow = CreateFrame("Frame", nil, f.tableFooterContent)
+    footerRow:SetPoint("TOPLEFT")
+    footerRow:SetPoint("TOPRIGHT")
+    footerRow:SetHeight(24)
+    local footerBackground = footerRow:CreateTexture(nil, "BACKGROUND")
+    footerBackground:SetAllPoints()
+    footerBackground:SetColorTexture(0.13, 0.10, 0.065, 0.95)
+    local footerRule = footerRow:CreateTexture(nil, "ARTWORK")
+    footerRule:SetPoint("TOPLEFT")
+    footerRule:SetPoint("TOPRIGHT")
+    footerRule:SetHeight(1)
+    footerRule:SetColorTexture(0.63, 0.48, 0.27, 0.7)
+    local footerTitle = footerRow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    footerTitle:SetPoint("LEFT", 7, 0)
+    footerTitle:SetText("Totals:")
+    footerTitle:SetTextColor(0.86, 0.81, 0.68)
+    footerRow.cells = {}
+    for columnIndex = 1, 8 do
+        local cell = footerRow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        cell:SetJustifyH("LEFT")
+        cell:SetWordWrap(false)
+        cell:SetTextColor(0.86, 0.81, 0.68)
+        footerRow.cells[columnIndex] = cell
+    end
+    f.tableFooter.rows = { footerRow }
+    f.tableFooter:Hide()
     f.rowPool = {}
     f.lootMeasure = f:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     f.lootMeasure:Hide()
@@ -448,6 +444,7 @@ function UI:Create()
     f.horizontalScroll:SetScript("OnValueChanged", function(_, value)
         f.scroll:SetHorizontalScroll(value)
         f.headerScroll:SetHorizontalScroll(value)
+        f.tableFooter:SetHorizontalScroll(value)
         f.UpdateHorizontalButtons()
     end)
     f.horizontalScroll:Hide()
@@ -462,7 +459,7 @@ function UI:Create()
     f.tableSummary:SetTextColor(0.72, 0.67, 0.55)
     f:SetScript("OnSizeChanged", function(self, width)
         self.tableSummary:SetWidth(math.max(100, width - 180))
-        UpdateSummary(self)
+        UpdatePaperTexture(self)
         if frame == self and self.initialized and activeView ~= "report" then
             if self.resizing then
                 if width ~= self.resizeWidth then
@@ -513,7 +510,7 @@ function UI:Create()
     f.reportDecoration:Hide()
 
     f.reportScroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
-    f.reportScroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -120)
+    f.reportScroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -98)
     f.reportScroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -53, 54)
     local stampBorder = f.reportScroll:CreateTexture(nil, "BACKGROUND", nil, -1)
     stampBorder:SetSize(64, 64)
@@ -570,11 +567,6 @@ function UI:Refresh()
         frame.initialized = true
         self:SetView(activeView)
     end
-    frame.summaryLines = {
-        ns.Stats:GetPrettyPrintTotalLootedString(),
-        ns.Stats:GetPrettyPrintSessionLootedString(),
-    }
-    UpdateSummary(frame)
     if activeView == "report" then
         frame.reportInfo:SetText(ns.Stats:GetReportMetadata())
         frame.editBox:SetText(table.concat(ns.Stats:BuildReport(), "\n"))
@@ -598,6 +590,7 @@ function UI:SetView(view)
         frame.editBox:SetFont("Interface\\AddOns\\" .. addonName .. "\\fonts\\IBMPlexMono-Medium.ttf", fontSize, fontFlags)
         frame.headerScroll:Hide()
         frame.scroll:Hide()
+        frame.tableFooter:Hide()
         frame.horizontalScroll:Hide()
         frame.empty:Hide()
         frame.reportScroll:Show()
@@ -608,6 +601,7 @@ function UI:SetView(view)
         frame.reportDecoration:Hide()
         frame.headerScroll:Show()
         frame.scroll:Show()
+        frame.tableFooter:Show()
         frame.reportScroll:Hide()
         frame.tableSummary:Show()
         frame.reportInfo:Hide()
@@ -627,7 +621,7 @@ function UI:SetView(view)
         end
     end
     for id, tab in pairs(frame.tabs) do
-        SetFolderTabSelected(tab, id == view, frame.headerExtra or 0)
+        SetFolderTabSelected(tab, id == view)
     end
     UpdatePaperTexture(frame)
     if isReport then self:Refresh() else self:RefreshTable() end

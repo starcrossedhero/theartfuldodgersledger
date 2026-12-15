@@ -55,14 +55,17 @@ function Stats:OnPickRecorded(rec)
     end
 end
 
-function Stats:GetPrettyPrintTotalLootedString()
-    local db = Addon.db
-    local t, pocketItems = db.totals, 0
+local function PocketItemCount(db)
+    local pocketItems = 0
     for _, item in pairs(db.items or {}) do
         if type(item) == "table" then
             pocketItems = pocketItems + (tonumber(item.count) or 0)
         end
     end
+    return pocketItems
+end
+
+local function ContainerTotals(db)
     local openings, copper, containerItems = 0, 0, 0
     for _, container in pairs(db.containers or {}) do
         if type(container) == "table" then
@@ -73,6 +76,29 @@ function Stats:GetPrettyPrintTotalLootedString()
             end
         end
     end
+    return openings, copper, containerItems
+end
+
+function Stats:GetFooterTotals(view)
+    local db = Addon.db
+    if view == "containers" then
+        local openings, copper, items = ContainerTotals(db)
+        return {
+            openings = openings, copper = copper, quantity = items,
+            avgCopper = openings > 0 and copper / openings or 0,
+        }
+    end
+    local picks, copper, items = db.totals.picks, db.totals.copper, PocketItemCount(db)
+    return {
+        picks = picks, copper = copper, items = items, quantity = items, count = items,
+        avgCopper = picks > 0 and copper / picks or 0,
+    }
+end
+
+function Stats:GetPrettyPrintTotalLootedString()
+    local db = Addon.db
+    local t, pocketItems = db.totals, PocketItemCount(db)
+    local openings, copper, containerItems = ContainerTotals(db)
     return ("Lifetime: %d %s for %s and %d items | %d lockboxes cracked for %s and %d items"):format(
         t.picks, ns.Voice.lifted, ns.Coins(t.copper), pocketItems,
         openings, ns.Coins(copper), containerItems)
