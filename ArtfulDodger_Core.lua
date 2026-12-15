@@ -356,6 +356,8 @@ local function AddItemSample(row, items, onItem)
     row.items = row.items or {}
     row.itemNames = row.itemNames or {}
     row.itemLinks = row.itemLinks or {}
+    row.itemQualities = row.itemQualities or {}
+    row.itemIcons = row.itemIcons or {}
     row.itemPicks = row.itemPicks or {}
     row.itemSamplePicks = (tonumber(row.itemSamplePicks) or 0) + 1
 
@@ -367,6 +369,8 @@ local function AddItemSample(row, items, onItem)
         row.items[item.id] = (tonumber(row.items[item.id]) or 0) + quantity
         if item.name then row.itemNames[item.id] = item.name end
         if item.link then row.itemLinks[item.id] = item.link end
+        if ReadableNum(item.quality) then row.itemQualities[item.id] = item.quality end
+        if ReadableNum(item.icon) or Readable(item.icon) then row.itemIcons[item.id] = item.icon end
         local firstInSample = not seenItems[item.id]
         if firstInSample then
             row.itemPicks[item.id] = (tonumber(row.itemPicks[item.id]) or 0) + 1

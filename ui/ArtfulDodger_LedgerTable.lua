@@ -7,7 +7,7 @@ local LedgerRows = ns.LedgerRows
 
 local ROW_HEIGHT = 24
 local MAX_COLUMNS = 8
-local LOOT_PER_LINE = 3
+local LOOT_BUTTON_WIDTH = 22
 local FOOTER_COLUMNS = {
     history = { items = "items", copper = "copper" },
     creatures = { picks = "picks", copper = "copper", avgCopper = "avgCopper", quantity = "quantity" },
@@ -81,76 +81,95 @@ local function ItemIcon(itemID)
     return 134400
 end
 
+local function ShowLootTooltip(button, loaded)
+    GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+    local getItemInfo = ns.ClientCompatibility.getItemInfo
+    local cached = type(getItemInfo) == "function" and getItemInfo(button.itemID)
+    local shown = false
+    if cached and button.itemLink and GameTooltip.SetHyperlink then
+        shown = pcall(GameTooltip.SetHyperlink, GameTooltip, button.itemLink)
+    end
+    if cached and not shown and GameTooltip.SetItemByID then
+        shown = pcall(GameTooltip.SetItemByID, GameTooltip, button.itemID)
+    end
+    if not shown or GameTooltip:NumLines() == 0 then
+        GameTooltip:SetText(button.itemName or tostring(button.itemID))
+    end
+    if button.hasDetails then
+        local estimate = button.approximate and " (estimated)" or ""
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Possible Take", 0.9, 0.82, 0.45)
+        local average = button.averageQuantity
+            and ("%d%s"):format(math.floor(button.averageQuantity + 0.5), estimate) or "--"
+        local rate = button.dropRate and ("%d%%%s"):format(math.floor(button.dropRate + 0.5), estimate) or "--"
+        GameTooltip:AddDoubleLine("  Average quantity per drop", average, 0.9, 0.9, 0.9, 0.7, 0.85, 0.7)
+        GameTooltip:AddDoubleLine("  Drop rate", rate, 0.9, 0.9, 0.9, 0.7, 0.85, 0.7)
+        if button.samplePicks > 0 then
+            GameTooltip:AddLine(("  %d items in %d drops across %d %s"):format(
+                button.totalQuantity, button.itemHits, button.samplePicks, button.sampleLabel), 0.55, 0.55, 0.55)
+        end
+    end
+    GameTooltip:Show()
+
+    if not cached and not loaded and button.loadingItemID ~= button.itemID
+        and Item and Item.CreateFromItemID then
+        local itemID = button.itemID
+        local item = Item:CreateFromItemID(itemID)
+        if item then
+            button.loadingItemID = itemID
+            item:ContinueOnItemLoad(function()
+                if button.loadingItemID == itemID then button.loadingItemID = nil end
+                if button.itemID == itemID and button:IsVisible() and GameTooltip:IsOwned(button) then
+                    ShowLootTooltip(button, true)
+                end
+            end)
+        end
+    end
+end
+
 local function CreateLootButton(row, index)
     row.lootButtons = row.lootButtons or {}
     local button = row.lootButtons[index]
     if button then return button end
 
     button = CreateFrame("Button", nil, row)
-    button:SetSize(94, 22)
+    button:SetSize(LOOT_BUTTON_WIDTH, 22)
     button.icon = button:CreateTexture(nil, "ARTWORK")
     button.icon:SetSize(18, 18)
     button.icon:SetPoint("LEFT", button, "LEFT", 1, 0)
-    button.count = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    button.count:SetPoint("LEFT", button.icon, "RIGHT", 2, 0)
-    button.count:SetJustifyH("LEFT")
     button:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        local shown = false
-        if self.itemLink and GameTooltip.SetHyperlink then
-            shown = pcall(GameTooltip.SetHyperlink, GameTooltip, self.itemLink)
-        end
-        if not shown and GameTooltip.SetItemByID then
-            shown = pcall(GameTooltip.SetItemByID, GameTooltip, self.itemID)
-        end
-        if not shown then GameTooltip:SetText(self.itemName or tostring(self.itemID)) end
-        if self.samplePicks and self.samplePicks > 0 then
-            GameTooltip:AddLine(("Average drop: %.2f items (shown rounded)"):format(self.averageQuantity), 0.8, 0.8, 0.8)
-            GameTooltip:AddLine(("%d total in %d drops across %d pockets"):format(
-                self.totalQuantity, self.itemHits, self.samplePicks), 0.8, 0.8, 0.8)
-        end
-        GameTooltip:Show()
+        ShowLootTooltip(self)
     end)
-    button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    button:SetScript("OnLeave", function(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
     row.lootButtons[index] = button
     return button
 end
 
-local function LootText(item)
-    local drop = item.dropRate and (" " .. math.floor(item.dropRate + 0.5) .. "%") or " --"
-    return "x" .. tostring(item.displayedQuantity or 1) .. drop
-end
-
-local function LootButtonWidth(measure, item)
-    measure:SetText(LootText(item))
-    return 27 + math.ceil(measure:GetStringWidth())
-end
-
-local function RenderLoot(row, items, x, compact, expanded, measure)
+local function RenderLoot(row, items, x, compact, expanded, perLine, sampleLabel)
     items = items or {}
-    local limit = compact and 1 or (expanded and #items or math.min(LOOT_PER_LINE, #items))
-    local offset = 0
+    local limit = compact and 1 or (expanded and #items or math.min(perLine, #items))
     for index, item in ipairs(items) do
         if index > limit then break end
-        if (index - 1) % LOOT_PER_LINE == 0 then offset = 0 end
-        local width = compact and 22 or LootButtonWidth(measure, item)
         local button = CreateLootButton(row, index)
         button:ClearAllPoints()
-        button:SetSize(width, 22)
-        button:SetPoint("LEFT", row, "TOPLEFT", x + offset,
-            -ROW_HEIGHT / 2 - math.floor((index - 1) / LOOT_PER_LINE) * ROW_HEIGHT)
+        button:SetPoint("LEFT", row, "TOPLEFT", x + ((index - 1) % perLine) * LOOT_BUTTON_WIDTH,
+            -ROW_HEIGHT / 2 - math.floor((index - 1) / perLine) * ROW_HEIGHT)
         button.itemID = item.id
         button.itemLink = item.link
         button.itemName = item.name
-        button.averageQuantity = item.averageQuantity or 1
+        button.averageQuantity = item.averageQuantity
+        button.dropRate = item.dropRate
+        button.approximate = item.dropRateApproximate
         button.totalQuantity = item.count or 0
         button.itemHits = item.hits or 0
         button.samplePicks = item.samplePicks or 0
-        button.icon:SetTexture(ItemIcon(item.id))
-        button.count:SetText(LootText(item))
-        if compact then button.count:Hide() else button.count:Show() end
+        button.hasDetails = not compact
+        button.sampleLabel = sampleLabel
+        button.icon:SetTexture(item.icon or ItemIcon(item.id))
         button:Show()
-        offset = offset + width
+        if GameTooltip:IsOwned(button) then ShowLootTooltip(button) end
     end
     for index = limit + 1, #(row.lootButtons or {}) do
         row.lootButtons[index]:Hide()
@@ -188,21 +207,6 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
             widths[index] = math.max(widths[index], math.ceil(frame.lootMeasure:GetStringWidth()) + 12)
         end
         if column.key == "loot" and activeView ~= "items" then lootColumn = index end
-    end
-    if lootColumn then
-        for _, data in ipairs(rows) do
-            local items = data.loot or {}
-            local limit = expandedLoot[data.lootKey] and #items or math.min(LOOT_PER_LINE, #items)
-            local lineWidth = 0
-            for index = 1, limit do
-                lineWidth = lineWidth + LootButtonWidth(frame.lootMeasure, items[index])
-                if index % LOOT_PER_LINE == 0 or index == limit then
-                    widths[lootColumn] = math.max(widths[lootColumn],
-                        14 + lineWidth + (#items > LOOT_PER_LINE and 24 or 0))
-                    lineWidth = 0
-                end
-            end
-        end
     end
     for _, width in ipairs(widths) do totalWidth = totalWidth + width end
     local minimumLastWidth = widths[#columns]
@@ -250,6 +254,9 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
         headerX = headerX + widths[index]
     end
     LedgerTable.ResizeViewport(frame, frame:GetWidth())
+    if lootColumn == #columns then
+        widths[lootColumn] = widths[lootColumn] + frame.tableContent:GetWidth() - totalWidth
+    end
     if activeView == "history" then
         frame.tableSummary:SetText("Recent jobs, including attempts with no take")
     elseif activeView == "creatures" then
@@ -320,7 +327,12 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
         end
 
         local expanded = data.lootKey and expandedLoot[data.lootKey]
-        local lines = expanded and math.max(1, math.ceil(#data.loot / LOOT_PER_LINE)) or 1
+        local perLine = lootColumn and math.max(1, math.floor((widths[lootColumn] - 14) / LOOT_BUTTON_WIDTH)) or 1
+        local overflow = data.lootKey and #data.loot > perLine
+        if overflow then
+            perLine = math.max(1, math.floor((widths[lootColumn] - 14 - 24) / LOOT_BUTTON_WIDTH))
+        end
+        local lines = expanded and math.max(1, math.ceil(#data.loot / perLine)) or 1
         local rowHeight = lines * ROW_HEIGHT
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", frame.tableContent, "TOPLEFT", 0, -rowOffset)
@@ -335,9 +347,8 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
         row.bg:SetColorTexture(0.25, 0.20, 0.13, rowIndex % 2 == 0 and 0.24 or 0.08)
         row:Show()
         row.expand:Hide()
-        for _, button in ipairs(row.lootButtons or {}) do button:Hide() end
-
         local rowX = 0
+        local renderedLoot = false
         for columnIndex, column in ipairs(columns) do
             local cell = row.cells[columnIndex]
             cell:ClearAllPoints()
@@ -350,8 +361,10 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
             local value = data[column.key]
             if column.key == "loot" then
                 cell:SetText("")
-                RenderLoot(row, value, rowX + 7, activeView == "items", expanded, frame.lootMeasure)
-                if data.lootKey and #value > LOOT_PER_LINE then
+                renderedLoot = true
+                RenderLoot(row, value, rowX + 7, activeView == "items", expanded, perLine,
+                    activeView == "containers" and "openings" or "pockets")
+                if overflow then
                     row.expand.lootKey = data.lootKey
                     row.expand:ClearAllPoints()
                     row.expand:SetPoint("RIGHT", row, "TOPRIGHT", -4, -ROW_HEIGHT / 2)
@@ -364,6 +377,9 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
             end
             cell:Show()
             rowX = rowX + widths[columnIndex]
+        end
+        if not renderedLoot then
+            for _, button in ipairs(row.lootButtons) do button:Hide() end
         end
         for columnIndex = #columns + 1, MAX_COLUMNS do
             row.cells[columnIndex]:Hide()

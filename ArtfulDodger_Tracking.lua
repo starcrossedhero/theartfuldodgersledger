@@ -344,7 +344,7 @@ end
 local function ReadLootWindow()
     local rec = { copper = 0, items = {} }
     for slot = 1, (GetNumLootItems() or 0) do
-        local _, name, quantity, _, _, _, _, _, _, isCoin = GetLootSlotInfo(slot)
+        local texture, name, quantity, _, quality, _, _, _, _, isCoin = GetLootSlotInfo(slot)
         local moneyType = (Enum and Enum.LootSlotType and Enum.LootSlotType.Money) or 2
         if type(GetLootSlotType) == "function" and GetLootSlotType(slot) == moneyType then
             isCoin = true
@@ -364,6 +364,8 @@ local function ReadLootWindow()
                     qty = ReadableNum(quantity) and quantity or 1,
                     name = Readable(name) and name or (Readable(link) and link:match("%[(.-)%]")),
                     link = Readable(link) and link or nil,
+                    quality = ReadableNum(quality) and quality or nil,
+                    icon = (ReadableNum(texture) or Readable(texture)) and texture or nil,
                 }
                 Addon:ResolvePrice(itemID)
             end

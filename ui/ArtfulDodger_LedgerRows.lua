@@ -5,6 +5,31 @@ if not Addon then return end
 local LedgerRows = {}
 ns.LedgerRows = LedgerRows
 
+local pendingItems = {}
+
+local function ItemQuality(itemID)
+    local getItemInfo = ns.ClientCompatibility.getItemInfo
+    if type(getItemInfo) ~= "function" then return nil end
+    local _, _, quality = getItemInfo(itemID)
+    if type(quality) == "number" then return quality end
+
+    if not pendingItems[itemID] and Item and Item.CreateFromItemID then
+        local item = Item:CreateFromItemID(itemID)
+        if item then
+            pendingItems[itemID] = true
+            item:ContinueOnItemLoad(function()
+                local _, _, loadedQuality = getItemInfo(itemID)
+                if type(loadedQuality) == "number" then
+                    pendingItems[itemID] = nil
+                    if ns.UI then ns.UI:QueueRefreshIfShown() end
+                else
+                    Addon:Debug("item quality unavailable for " .. itemID)
+                end
+            end)
+        end
+    end
+end
+
 local function ItemQuantity(counts)
     local total = 0
     for _, count in pairs(counts or {}) do
@@ -13,25 +38,26 @@ local function ItemQuantity(counts)
     return total
 end
 
-local function ItemSummary(counts, names, links, pickCounts, samplePicks, approximate)
+local function ItemSummary(counts, names, links, qualities, icons, pickCounts, samplePicks, approximate)
     local items = {}
     for id, count in pairs(counts or {}) do
         local itemID, quantity = tonumber(id) or id, tonumber(count)
         if type(itemID) == "number" and quantity and quantity > 0 then
-            local link = links and (links[id] or links[itemID])
-            local name = names and (names[id] or names[itemID])
+            local link = links and (links[itemID] or links[tostring(itemID)])
+            local name = names and (names[itemID] or names[tostring(itemID)])
             if not name and type(link) == "string" then name = link:match("%[(.-)%]") end
-            local hits = tonumber(pickCounts and (pickCounts[id] or pickCounts[tostring(id)])) or 0
-            local averageQuantity = hits > 0 and quantity / hits or 1
+            local hits = tonumber(pickCounts and (pickCounts[itemID] or pickCounts[tostring(itemID)])) or 0
             items[#items + 1] = {
                 name = name or tostring(id),
                 id = itemID,
                 link = link,
+                quality = (qualities and (qualities[itemID] or qualities[tostring(itemID)]))
+                    or ItemQuality(itemID),
+                icon = icons and (icons[itemID] or icons[tostring(itemID)]),
                 count = quantity,
                 hits = hits,
                 samplePicks = samplePicks or 0,
-                averageQuantity = averageQuantity,
-                displayedQuantity = math.max(1, math.floor(averageQuantity + 0.5)),
+                averageQuantity = hits > 0 and quantity / hits or nil,
                 dropRate = samplePicks and samplePicks > 0
                     and (hits / samplePicks * 100) or nil,
                 dropRateApproximate = approximate,
@@ -39,8 +65,12 @@ local function ItemSummary(counts, names, links, pickCounts, samplePicks, approx
         end
     end
     table.sort(items, function(a, b)
-        if a.count == b.count then return a.name < b.name end
-        return a.count > b.count
+        local aq, bq = a.quality or -1, b.quality or -1
+        if aq ~= bq then return aq > bq end
+        local ar, br = a.dropRate or -1, b.dropRate or -1
+        if ar ~= br then return ar > br end
+        if a.name ~= b.name then return a.name < b.name end
+        return a.id < b.id
     end)
     return items
 end
@@ -71,8 +101,8 @@ function LedgerRows.GetRows(view)
                     avgCopper = (entry.picks or 0) > 0 and (entry.copper or 0) / entry.picks or 0,
                     quantity = ItemQuantity(entry.items),
                     itemSamplePicks = entry.itemSamplePicks or 0,
-                    loot = ItemSummary(entry.items, entry.itemNames, entry.itemLinks,
-                        entry.itemPicks, entry.itemSamplePicks or 0, entry.itemRatesApproximate),
+                    loot = ItemSummary(entry.items, entry.itemNames, entry.itemLinks, entry.itemQualities,
+                        entry.itemIcons, entry.itemPicks, entry.itemSamplePicks or 0, entry.itemRatesApproximate),
                 }
             end
         end
@@ -96,8 +126,8 @@ function LedgerRows.GetRows(view)
                                         and (entry.copper or 0) / entry.picks or 0,
                                     quantity = ItemQuantity(entry.items),
                                     itemSamplePicks = entry.itemSamplePicks or 0,
-                                    loot = ItemSummary(entry.items, entry.itemNames, entry.itemLinks,
-                                        entry.itemPicks, entry.itemSamplePicks or 0,
+                                    loot = ItemSummary(entry.items, entry.itemNames, entry.itemLinks, entry.itemQualities,
+                                        entry.itemIcons, entry.itemPicks, entry.itemSamplePicks or 0,
                                         entry.itemRatesApproximate),
                                 }
                             end
@@ -120,8 +150,8 @@ function LedgerRows.GetRows(view)
                     avgCopper = openings > 0 and (entry.copper or 0) / openings or 0,
                     quantity = ItemQuantity(entry.items),
                     itemSamplePicks = entry.itemSamplePicks or 0,
-                    loot = ItemSummary(entry.items, entry.itemNames, entry.itemLinks,
-                        entry.itemPicks, entry.itemSamplePicks or 0),
+                    loot = ItemSummary(entry.items, entry.itemNames, entry.itemLinks, entry.itemQualities,
+                        entry.itemIcons, entry.itemPicks, entry.itemSamplePicks or 0),
                 }
             end
             end
