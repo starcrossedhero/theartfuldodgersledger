@@ -43,18 +43,33 @@ ns.LedgerIcon = LEDGER_ICON
 local function CreateFolderTab(parent)
     local tab = CreateFrame("Button", nil, parent)
     local label = tab:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    label:SetPoint("LEFT", 3, 0)
+    label:SetPoint("LEFT", 23, 0)
     label:SetPoint("RIGHT", -3, 0)
+    label:SetJustifyH("LEFT")
     label:SetWordWrap(false)
     tab:SetFontString(label)
     tab.background = tab:CreateTexture(nil, "BACKGROUND")
     tab.background:SetAllPoints()
     tab.background:SetTexture(PAPER_TEXTURE)
     tab.background:SetVertexColor(unpack(PAPER_COLOR))
+    tab.tint = tab:CreateTexture(nil, "ARTWORK")
+    tab.tint:SetAllPoints()
     tab.shade = tab:CreateTexture(nil, "ARTWORK")
     tab.shade:SetPoint("TOPLEFT")
     tab.shade:SetPoint("TOPRIGHT")
     tab.shade:SetHeight(2)
+    tab.leftEdge = tab:CreateTexture(nil, "ARTWORK")
+    tab.leftEdge:SetPoint("TOPLEFT")
+    tab.leftEdge:SetPoint("BOTTOMLEFT")
+    tab.leftEdge:SetWidth(1)
+    tab.rightEdge = tab:CreateTexture(nil, "ARTWORK")
+    tab.rightEdge:SetPoint("TOPRIGHT")
+    tab.rightEdge:SetPoint("BOTTOMRIGHT")
+    tab.rightEdge:SetWidth(1)
+    tab.icon = tab:CreateTexture(nil, "OVERLAY")
+    tab.icon:SetSize(14, 14)
+    tab.icon:SetPoint("LEFT", 5, 0)
+    tab.icon:SetDesaturated(true)
     local highlight = tab:CreateTexture(nil, "HIGHLIGHT")
     highlight:SetAllPoints()
     highlight:SetColorTexture(1, 0.95, 0.75, 0.18)
@@ -75,10 +90,18 @@ end
 local function SetFolderTabSelected(tab, selected, extra)
     tab.selected = selected
     if selected then
+        tab.tint:SetColorTexture(1, 0.84, 0.56, 0.26)
         tab.shade:SetColorTexture(0.42, 0.12, 0.06, 0.95)
+        tab.leftEdge:SetColorTexture(0.42, 0.12, 0.06, 0.75)
+        tab.rightEdge:SetColorTexture(0.42, 0.12, 0.06, 0.75)
+        tab.icon:SetVertexColor(0.55, 0.31, 0.17)
         tab:GetFontString():SetTextColor(0.35, 0.08, 0.04)
     else
+        tab.tint:SetColorTexture(0.31, 0.22, 0.11, 0.14)
         tab.shade:SetColorTexture(0.78, 0.65, 0.41, 0.45)
+        tab.leftEdge:SetColorTexture(0.35, 0.25, 0.14, 0.3)
+        tab.rightEdge:SetColorTexture(0.35, 0.25, 0.14, 0.3)
+        tab.icon:SetVertexColor(0.55, 0.46, 0.34)
         tab:GetFontString():SetTextColor(0.16, 0.09, 0.03)
     end
     PositionFolderTab(tab, extra or 0)
@@ -312,18 +335,27 @@ function UI:Create()
 
     f.tabs = {}
     local tabSpecs = {
-        { id = "history", text = "The Take", width = 88 },
-        { id = "creatures", text = "Marks", width = 96 },
-        { id = "locations", text = "Haunts", width = 96 },
-        { id = "items", text = "Goods", width = 76 },
-        { id = "containers", text = "Lockboxes", width = 102 },
-        { id = "report", text = "Chronicle", width = 78 },
+        { id = "history", text = "The Take", width = 88, icon = LEDGER_ICON },
+        { id = "creatures", text = "Marks", width = 96, icon = "Interface\\Icons\\Ability_Stealth" },
+        { id = "locations", text = "Haunts", width = 96, icon = "Interface\\Icons\\INV_Misc_Map_01",
+            atlas = "Waypoint-MapPin-Untracked" },
+        { id = "items", text = "Goods", width = 76, icon = "Interface\\Icons\\INV_Jewelry_TrinketPVP_01" },
+        { id = "containers", text = "Lockboxes", width = 102, icon = "Interface\\Buttons\\LockButton-Locked-Up",
+            texCoord = { 0.1875, 0.78125, 0.21875, 0.78125 } },
+        { id = "report", text = "Chronicle", width = 78, icon = "Interface\\Icons\\INV_Inscription_Tradeskill01" },
     }
     local tabX = 14
+    local textureAPI = _G.C_Texture
     for _, spec in ipairs(tabSpecs) do
         local tab = CreateFolderTab(f)
         tab:SetWidth(spec.width)
         tab:SetText(spec.text)
+        if spec.atlas and textureAPI and textureAPI.GetAtlasInfo and textureAPI.GetAtlasInfo(spec.atlas) then
+            tab.icon:SetAtlas(spec.atlas)
+        else
+            tab.icon:SetTexture(spec.icon)
+            if spec.texCoord then tab.icon:SetTexCoord(unpack(spec.texCoord)) end
+        end
         tab:SetScript("OnClick", TabClick(spec.id))
         tab.tabX = tabX
         SetFolderTabSelected(tab, false)
