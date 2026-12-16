@@ -618,8 +618,7 @@ function Addon:UI_ERROR_MESSAGE(errType, message)
             mapID = mapID, zone = zone, subzone = subzone,
             copper = 0, items = 0, outcome = "No pockets",
         }
-        self.db.recent[#self.db.recent + 1] = entry
-        while #self.db.recent > 50 do table.remove(self.db.recent, 1) end
+        self:RecordRecent(entry)
         self:SendMessage(Events.History.AttemptRecorded, entry)
     end
 

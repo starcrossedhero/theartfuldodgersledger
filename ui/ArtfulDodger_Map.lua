@@ -400,6 +400,7 @@ function Map:Attach()
         WorldMapFrame:HookScript("OnHide", function()
             selectedLocation = nil
             locationZoomGeneration = locationZoomGeneration + 1
+            provider:RemoveAllData()
         end)
         mapShowHooked = true
     end

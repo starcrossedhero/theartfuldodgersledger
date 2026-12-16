@@ -202,6 +202,9 @@ local function SortClick(view, key, ascending)
             state.key = key
             state.ascending = ascending ~= false
         end
+        if view == "history" then
+            frame.scroll:SetVerticalScroll(0)
+        end
         UI:RefreshTable()
     end
 end
@@ -457,6 +460,17 @@ function UI:Create()
     f.tableSummary:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 14)
     f.tableSummary:SetJustifyH("LEFT")
     f.tableSummary:SetTextColor(0.72, 0.67, 0.55)
+
+    f.scroll:HookScript("OnVerticalScroll", function() LedgerTable.RefreshVisible(f) end)
+    f.scroll:HookScript("OnSizeChanged", function() LedgerTable.RefreshVisible(f) end)
+    f:SetScript("OnShow", function() LedgerTable.RefreshVisible(f) end)
+    f:SetScript("OnHide", function()
+        refreshGeneration = refreshGeneration + 1
+        refreshPending = false
+        LedgerTable.ReleaseRows(f)
+        f.tableRender, f.rowCache = nil, nil
+        f.editBox:SetText("")
+    end)
     f:SetScript("OnSizeChanged", function(self, width)
         self.tableSummary:SetWidth(math.max(100, width - 180))
         UpdatePaperTexture(self)
@@ -578,8 +592,14 @@ end
 
 function UI:SetView(view)
     frame = frame or self:Create()
-    if activeView ~= view then frame.horizontalScroll:SetValue(0) end
+    if activeView ~= view then
+        LedgerTable.ClearRows(frame)
+        frame.tableRender = nil
+        frame.horizontalScroll:SetValue(0)
+        frame.scroll:SetVerticalScroll(0)
+    end
     activeView = view
+    frame.tableSummary:SetWidth(math.max(100, frame:GetWidth() - 180))
     frame.diagnosticText = false
     frame.copyButton:SetText("Copy Report")
     local isReport = view == "report"
@@ -654,10 +674,12 @@ end
 function UI:RefreshIfShown()
     refreshGeneration = refreshGeneration + 1
     refreshPending = false
+    if frame then frame.rowCache = nil end
     if frame and frame:IsShown() then self:Refresh() end
 end
 
 function UI:QueueRefreshIfShown()
+    if frame then frame.rowCache = nil end
     if not frame or not frame:IsShown() or refreshPending then return end
 
     refreshPending = true

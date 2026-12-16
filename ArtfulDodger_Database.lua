@@ -6,6 +6,7 @@ local ClientCompatibility = ns.ClientCompatibility
 
 local DB_VERSION = 4
 local MIN_DB_VERSION = 4
+local RECENT_LIMIT = 10000
 
 local MIGRATIONS = {}
 
@@ -48,9 +49,26 @@ local function NewDB()
         items    = {},   -- [itemID] = aggregate
         containers = {}, -- [container itemID] = aggregate
         itemSamplePicks = 0,
-        recent   = {},   -- ring buffer, 50
+        recent   = {},
+        recentStart = 1,
         prices   = {},   -- [itemID] = sellPrice
     }
+end
+
+function Addon:GetRecent(index)
+    local recent = self.db.recent
+    -- Logical indices run oldest to newest, even after the full buffer wraps.
+    return recent[((self.db.recentStart - 1 + index - 1) % #recent) + 1]
+end
+
+function Addon:RecordRecent(entry)
+    local db, recent = self.db, self.db.recent
+    if #recent < RECENT_LIMIT then
+        recent[#recent + 1] = entry
+    else
+        recent[db.recentStart] = entry
+        db.recentStart = db.recentStart % RECENT_LIMIT + 1
+    end
 end
 
 function Addon:InitializeDatabase()
@@ -98,6 +116,7 @@ function Addon:InitializeDatabase()
     self.db.locations = self.db.locations or {}
     self.db.items = self.db.items or {}
     self.db.containers = self.db.containers or {}
+    self.db.recentStart = self.db.recentStart or 1
 
     -- pocket availability is learned per build and may change with patches
     if self.db.build ~= ClientCompatibility.buildNumber then

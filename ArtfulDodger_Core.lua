@@ -411,11 +411,10 @@ function Addon:RecordContainerLoot(fallbackItemID)
     local itemCount = AddItemSample(container, rec.items)
     rec.t, rec.itemsCount = time(), itemCount
     rec.outcome = "Lockbox opened"
-    self.db.recent[#self.db.recent + 1] = {
+    self:RecordRecent({
         t = rec.t, name = rec.name or ("Lockbox " .. rec.id), containerID = rec.id,
         copper = rec.copper, items = itemCount, outcome = rec.outcome,
-    }
-    while #self.db.recent > 50 do table.remove(self.db.recent, 1) end
+    })
     self:SendMessage(Events.Loot.ContainerRecorded, rec)
 end
 
@@ -500,13 +499,12 @@ function Addon:RecordPick(rec)
         spawn.pickedAt, spawn.mapID = GetTime(), rec.mapID
     end
 
-    self.db.recent[#self.db.recent + 1] = {
+    self:RecordRecent({
         t = time(), name = ns.ResolveNPCName(rec.npc, name, row and row.name),
         npc = rec.npc, diff = rec.diff,
         mapID = rec.mapID, zone = rec.zone, subzone = rec.subzone,
         copper = rec.copper or 0, items = itemCount, outcome = "Picked",
-    }
-    while #self.db.recent > 50 do table.remove(self.db.recent, 1) end
+    })
 
     self:SendMessage(Events.Loot.PickRecorded, rec)
 end

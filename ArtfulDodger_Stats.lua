@@ -26,6 +26,7 @@ function Stats:ResetHistory()
     local db = Addon.db
     db.totals = { casts = 0, picks = 0, already = 0, pocketless = 0, copper = 0 }
     db.npcs, db.recent = {}, {}
+    db.recentStart = 1
     db.locations = {}
     db.items = {}
     db.containers = {}
@@ -79,8 +80,16 @@ local function ContainerTotals(db)
     return openings, copper, containerItems
 end
 
-function Stats:GetFooterTotals(view)
+function Stats:GetFooterTotals(view, rows)
     local db = Addon.db
+    if view == "history" then
+        local items, copper = 0, 0
+        for _, row in ipairs(rows) do
+            items = items + (tonumber(row.items) or 0)
+            copper = copper + (tonumber(row.copper) or 0)
+        end
+        return { items = items, copper = copper }
+    end
     if view == "containers" then
         local openings, copper, items = ContainerTotals(db)
         return {
@@ -295,7 +304,7 @@ function Stats:BuildReport()
     out[#out + 1] = ""
     local recentRows = {}
     for i = #db.recent, math.max(1, #db.recent - rowLimit + 1), -1 do
-        local e = db.recent[i]
+        local e = Addon:GetRecent(i)
         local row = e.npc and db.npcs[Addon.NpcKey(e.npc, e.diff)]
         local name = ns.ResolveNPCName(e.npc, e.name, row and row.name)
         recentRows[#recentRows + 1] = { date("%H:%M", e.t), name,
