@@ -117,13 +117,4 @@ function Addon:InitializeDatabase()
     self.db.items = self.db.items or {}
     self.db.containers = self.db.containers or {}
     self.db.recentStart = self.db.recentStart or 1
-
-    -- pocket availability is learned per build and may change with patches
-    if self.db.build ~= ClientCompatibility.buildNumber then
-        for _, row in pairs(self.db.npcs) do
-            row.pocketless = false
-            row.pickpocketable = false
-        end
-        self.db.build = ClientCompatibility.buildNumber
-    end
 end
