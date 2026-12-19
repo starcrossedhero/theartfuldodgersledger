@@ -9,9 +9,9 @@ local TIP_YES     = "Known Mark"
 local TIP_LIKELY  = "Likely Mark"
 local TIP_NO      = "No Pockets"
 local TIP_REFRESH = "Robbed (Next paycheck: %s)"
-local TIP_PICKS   = "Pockets Lifted"
-local TIP_PURSE   = "Typical Purse"
-local TIP_ITEMS   = "Possible Take"
+local TIP_PICKS   = "Lifts"
+local TIP_PURSE   = "Average"
+local TIP_ITEMS   = "Take"
 
 local function FormatRemaining(seconds)
     seconds = math.max(0, math.ceil(seconds))

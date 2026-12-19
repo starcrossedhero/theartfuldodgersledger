@@ -98,12 +98,12 @@ local function ShowLootTooltip(button, loaded)
     if button.hasDetails then
         local estimate = button.approximate and " (estimated)" or ""
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine("Possible Take", 0.9, 0.82, 0.45)
+        GameTooltip:AddLine("Take", 0.9, 0.82, 0.45)
         local average = button.averageQuantity
             and ("%d%s"):format(math.floor(button.averageQuantity + 0.5), estimate) or "--"
         local rate = button.dropRate and ("%d%%%s"):format(math.floor(button.dropRate + 0.5), estimate) or "--"
-        GameTooltip:AddDoubleLine("  Average quantity per drop", average, 0.9, 0.9, 0.9, 0.7, 0.85, 0.7)
-        GameTooltip:AddDoubleLine("  Drop rate", rate, 0.9, 0.9, 0.9, 0.7, 0.85, 0.7)
+        GameTooltip:AddDoubleLine("  Quantity (Per Take)", average, 0.9, 0.9, 0.9, 0.7, 0.85, 0.7)
+        GameTooltip:AddDoubleLine("  Odds", rate, 0.9, 0.9, 0.9, 0.7, 0.85, 0.7)
         if button.samplePicks > 0 then
             GameTooltip:AddLine(("  %d items in %d drops across %d %s"):format(
                 button.totalQuantity, button.itemHits, button.samplePicks, button.sampleLabel), 0.55, 0.55, 0.55)
@@ -176,16 +176,100 @@ local function RenderLoot(row, items, x, compact, expanded, perLine, sampleLabel
     end
 end
 
+local function ShowGoodsLocationTooltip(button)
+    local location = button.goodsLocation
+    GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+    GameTooltip:SetText(location.name)
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine("Top marks (overall odds by difficulty)", 0.9, 0.82, 0.45)
+    local marks = LedgerRows.GetLocationMarks(location)
+    for _, mark in ipairs(marks) do
+        local estimate = mark.approximate and " (estimated)" or ""
+        GameTooltip:AddDoubleLine(("%s (difficulty %s)"):format(mark.name, mark.diff),
+            ("%.1f%%%s"):format(mark.rate, estimate), 0.9, 0.9, 0.9, 0.7, 0.85, 0.7)
+        GameTooltip:AddLine(("%d drops in %d lifts"):format(mark.hits, mark.samples), 0.55, 0.55, 0.55)
+    end
+    if #marks == 0 then GameTooltip:AddLine("No mark odds recorded here yet", 0.7, 0.7, 0.7) end
+    GameTooltip:AddLine(" ")
+    if location.mapID and location.mapID > 0 then
+        GameTooltip:AddLine("Click to open the map", 0.7, 0.85, 0.7)
+        if not location.haunt or (tonumber(location.haunt.positionSamples) or 0) <= 0 then
+            GameTooltip:AddLine("No map pin recorded for this location", 0.7, 0.7, 0.7)
+        elseif not ns.Addon.db.settings.worldMap then
+            GameTooltip:AddLine("Enable world map statistics to show the pin", 0.7, 0.7, 0.7)
+        end
+    else
+        GameTooltip:AddLine("No map recorded for this location", 0.7, 0.7, 0.7)
+    end
+    GameTooltip:Show()
+end
+
+local function RenderGoodsLocations(row, locations, x, width, expanded, rowTop, viewportTop, viewportBottom)
+    local limit = expanded and #locations or math.min(1, #locations)
+    local first = math.max(1, math.floor((viewportTop - rowTop) / ROW_HEIGHT) + 1)
+    local last = math.min(limit, math.ceil((viewportBottom - rowTop) / ROW_HEIGHT))
+    for index = first, last do
+        local poolIndex = index - first + 1
+        local button = row.goodsLocationButtons[poolIndex]
+        if not button then
+            button = CreateFrame("Button", nil, row)
+            button:SetHeight(22)
+            button.label = button:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+            button.label:SetPoint("LEFT")
+            button.label:SetPoint("RIGHT")
+            button.label:SetJustifyH("LEFT")
+            button.label:SetWordWrap(false)
+            button:SetScript("OnClick", function(self)
+                local location = self.goodsLocation
+                if location.mapID and location.mapID > 0 then
+                    local haunt = location.haunt
+                    ns.Map:OpenLocation(location.mapID, location.subzone,
+                        haunt and haunt.positionX, haunt and haunt.positionY, haunt)
+                else
+                    ns.Addon:Print("No map recorded for this location.")
+                end
+            end)
+            button:SetScript("OnEnter", function(self)
+                self.label:SetTextColor(1, 0.9, 0.68)
+                ShowGoodsLocationTooltip(self)
+            end)
+            button:SetScript("OnLeave", function(self)
+                self.label:SetTextColor(0.82, 0.72, 0.55)
+                if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+            end)
+            row.goodsLocationButtons[poolIndex] = button
+        end
+        if button.goodsLocation ~= locations[index] and GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+        button:ClearAllPoints()
+        button:SetPoint("LEFT", row, "TOPLEFT", x, -ROW_HEIGHT / 2 - (index - 1) * ROW_HEIGHT)
+        button:SetWidth(width)
+        button.goodsLocation = locations[index]
+        button.label:SetText(locations[index].name)
+        button.label:SetTextColor(0.82, 0.72, 0.55)
+        button:Show()
+        if GameTooltip:IsOwned(button) then ShowGoodsLocationTooltip(button) end
+    end
+    local used = math.max(0, last - first + 1)
+    for index = used + 1, #row.goodsLocationButtons do
+        local button = row.goodsLocationButtons[index]
+        if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+        button.goodsLocation = nil
+        button:Hide()
+    end
+end
+
 local function FooterText(column, totals, key)
     local value = totals[key]
     return column.format and column.format(value, totals) or tostring(value)
 end
 
 local function RowLayout(data, lootColumn, widths)
-    local expanded = data.lootKey and expandedLoot[data.lootKey]
-    local perLine = lootColumn and math.max(1, math.floor((widths[lootColumn] - 14) / LOOT_BUTTON_WIDTH)) or 1
-    local overflow = data.lootKey and data.lootCount > perLine
-    if overflow then
+    local key = data.locationKey or data.lootKey
+    local expanded = key and expandedLoot[key]
+    local perLine = not data.locationKey and lootColumn
+        and math.max(1, math.floor((widths[lootColumn] - 14) / LOOT_BUTTON_WIDTH)) or 1
+    local overflow = key and data.lootCount > perLine
+    if overflow and not data.locationKey then
         perLine = math.max(1, math.floor((widths[lootColumn] - 14 - 24) / LOOT_BUTTON_WIDTH))
     end
     local lines = expanded and math.max(1, math.ceil(data.lootCount / perLine)) or 1
@@ -195,6 +279,12 @@ end
 local function ClearRowReferences(row)
     row.location = nil
     row.expand.lootKey = nil
+    row.expand.contentLabel = nil
+    for _, button in ipairs(row.goodsLocationButtons) do
+        if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+        button.goodsLocation = nil
+        button:Hide()
+    end
 end
 
 local function ClearVisibleLoot(render, first, last)
@@ -225,6 +315,10 @@ function LedgerTable.ReleaseRows(frame)
             button.hasDetails, button.sampleLabel = nil, nil
             button.icon:SetTexture(nil)
         end
+        for _, button in ipairs(row.goodsLocationButtons) do
+            if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+            button.goodsLocation = nil
+        end
     end
 end
 
@@ -249,6 +343,7 @@ local function CreateRow(frame)
         row.cells[cellIndex] = cell
     end
     row.lootButtons = {}
+    row.goodsLocationButtons = {}
     row.expand = LedgerTable.CreateButton(row)
     row.expand:SetSize(20, 20)
     row.expand:SetScript("OnClick", function(self)
@@ -258,7 +353,8 @@ local function CreateRow(frame)
     end)
     row.expand:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(expandedLoot[self.lootKey] and "Show fewer items" or "Show all items")
+        GameTooltip:SetText((expandedLoot[self.lootKey] and "Show fewer " or "Show all ")
+            .. (self.contentLabel or "items"))
         GameTooltip:Show()
     end)
     row.expand:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -266,6 +362,8 @@ local function CreateRow(frame)
 end
 
 local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, first, last, rowOffset)
+    local viewportTop = frame.scroll:GetVerticalScroll()
+    local viewportBottom = viewportTop + frame.scroll:GetHeight()
     for rowIndex = first, last do
         local data = rows[rowIndex]
         local poolIndex = rowIndex - first + 1
@@ -276,6 +374,7 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
         end
 
         local expanded, perLine, overflow, rowHeight = RowLayout(data, lootColumn, widths)
+        local rowTop = rowOffset
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", frame.tableContent, "TOPLEFT", 0, -rowOffset)
         row:SetPoint("TOPRIGHT", frame.tableContent, "TOPRIGHT", 0, -rowOffset)
@@ -292,6 +391,7 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
         row.expand:Hide()
         local rowX = 0
         local renderedLoot = false
+        local renderedLocations = false
         for columnIndex, column in ipairs(columns) do
             local cell = row.cells[columnIndex]
             cell:ClearAllPoints()
@@ -306,23 +406,37 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
                 cell:SetText("")
                 renderedLoot = true
                 RenderLoot(row, value, rowX + 7, activeView == "items", expanded, perLine,
-                    activeView == "containers" and "openings" or "pockets")
-                if overflow then
-                    row.expand.lootKey = data.lootKey
-                    row.expand:ClearAllPoints()
-                    row.expand:SetPoint("RIGHT", row, "TOPRIGHT", -4, -ROW_HEIGHT / 2)
-                    row.expand:SetText(expanded and "-" or "+")
-                    LedgerTable.SetButtonSelected(row.expand, expanded)
-                    row.expand:Show()
-                end
+                    activeView == "containers" and "openings" or "lifts")
+            elseif column.key == "goodsLocations" then
+                cell:SetText(#data.locations == 0 and "Not recorded" or "")
+                renderedLocations = true
+                RenderGoodsLocations(row, LedgerRows.GetItemLocations(data), rowX + 7,
+                    math.max(1, widths[columnIndex] - 14 - (overflow and 24 or 0)), expanded,
+                    rowTop, viewportTop, viewportBottom)
             else
                 cell:SetText(column.format and column.format(value, data) or tostring(value or ""))
+            end
+            if overflow and (column.key == "goodsLocations" or (column.key == "loot" and activeView ~= "items")) then
+                row.expand.lootKey = data.locationKey or data.lootKey
+                row.expand.contentLabel = column.key == "goodsLocations" and "locations" or "items"
+                row.expand:ClearAllPoints()
+                row.expand:SetPoint("RIGHT", row, "TOPRIGHT", -4, -ROW_HEIGHT / 2)
+                row.expand:SetText(expanded and "-" or "+")
+                LedgerTable.SetButtonSelected(row.expand, expanded)
+                row.expand:Show()
             end
             cell:Show()
             rowX = rowX + widths[columnIndex]
         end
         if not renderedLoot then
             for _, button in ipairs(row.lootButtons) do button:Hide() end
+        end
+        if not renderedLocations then
+            for _, button in ipairs(row.goodsLocationButtons) do
+                if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+                button.goodsLocation = nil
+                button:Hide()
+            end
         end
         for columnIndex = #columns + 1, MAX_COLUMNS do
             row.cells[columnIndex]:Hide()
@@ -348,9 +462,13 @@ function LedgerTable.RefreshVisible(frame)
     local first, last = low, low - 1
     local bottom = offset + frame.scroll:GetHeight()
     while last < count and render.offsets[last + 1] < bottom do last = last + 1 end
-    if render.renderedFirst == first and render.renderedLast == last then return end
+    local firstLine = render.view == "items" and math.floor(offset / ROW_HEIGHT) or nil
+    local lastLine = render.view == "items" and math.ceil(bottom / ROW_HEIGHT) or nil
+    if render.renderedFirst == first and render.renderedLast == last
+        and render.renderedFirstLine == firstLine and render.renderedLastLine == lastLine then return end
     ClearVisibleLoot(render, first, last)
     render.renderedFirst, render.renderedLast = first, last
+    render.renderedFirstLine, render.renderedLastLine = firstLine, lastLine
     RenderRows(frame, render.view, render.columns, render.widths, render.lootColumn,
         render.rows, first, last, render.offsets[first])
 end
@@ -412,7 +530,9 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
             frame.lootMeasure:SetText(FooterText(column, footerTotals, cellKey))
             widths[index] = math.max(widths[index], math.ceil(frame.lootMeasure:GetStringWidth()) + 12)
         end
-        if column.key == "loot" and activeView ~= "items" then lootColumn = index end
+        if (column.key == "loot" and activeView ~= "items") or column.key == "goodsLocations" then
+            lootColumn = index
+        end
     end
     for _, width in ipairs(widths) do totalWidth = totalWidth + width end
     local minimumLastWidth = widths[#columns]
@@ -470,7 +590,7 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
     elseif activeView == "locations" then
         frame.tableSummary:SetText("Click a row to reveal the location on the map.")
     elseif activeView == "items" then
-        local description = "Goods lifted from pockets, with quantities and take rates"
+        local description = "Odds use recorded lifts from marks known to drop each good"
         for _, item in ipairs(rows) do
             if item.dropRateApproximate then
                 description = description .. " (legacy rates estimated)"

@@ -79,6 +79,148 @@ local function ItemSummary(counts, names, links, qualities, icons, pickCounts, s
     return items
 end
 
+local function ItemLocations(locations)
+    local byItem, lookup = {}, {}
+    local function GetLocation(itemID, mapID, zone, subzone)
+        mapID, zone, subzone = tostring(tonumber(mapID) or 0), zone or "", subzone or ""
+        if mapID == "0" and zone == "" and subzone == "" then return nil end
+        local maps = lookup[itemID] or {}
+        lookup[itemID] = maps
+        local zones = maps[mapID] or {}
+        maps[mapID] = zones
+        local subzones = zones[zone] or {}
+        zones[zone] = subzones
+        if not subzones[subzone] then
+            local place = zone ~= "" and zone or (mapID ~= "0" and "Map " .. mapID or "")
+            if subzone ~= "" and subzone ~= zone then
+                place = place ~= "" and (subzone .. ", " .. place) or subzone
+            end
+            local location = {
+                name = place, itemID = itemID, mapID = tonumber(mapID), zone = zone, subzone = subzone,
+            }
+            subzones[subzone] = location
+            byItem[itemID] = byItem[itemID] or {}
+            byItem[itemID][#byItem[itemID] + 1] = location
+        end
+        return subzones[subzone]
+    end
+
+    for mapID, zones in pairs(locations or {}) do
+        if type(zones) == "table" then
+            for zone, subzones in pairs(zones) do
+                if type(subzones) == "table" then
+                    for subzone, entry in pairs(subzones) do
+                        if type(entry) == "table" then
+                            for key, count in pairs(entry.items or {}) do
+                                local itemID = tonumber(key)
+                                if itemID and (tonumber(count) or 0) > 0 then
+                                    local location = GetLocation(itemID, mapID, zone, subzone)
+                                    if location then location.haunt = entry end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return byItem
+end
+
+function LedgerRows.GetItemLocations(row)
+    if not row.locationsSorted then
+        table.sort(row.locations, function(a, b) return a.name < b.name end)
+        row.locationsSorted = true
+    end
+    return row.locations
+end
+
+local function MarkBefore(a, b)
+    if a.rate ~= b.rate then return a.rate > b.rate end
+    if a.name ~= b.name then return a.name < b.name end
+    if a.id ~= b.id then return tostring(a.id or "") < tostring(b.id or "") end
+    return a.diff < b.diff
+end
+
+function LedgerRows.GetLocationMarks(location)
+    if location.marks then return location.marks end
+    local marks, itemID = {}, location.itemID
+    for _, entry in pairs(Addon.db.npcs or {}) do
+        if type(entry) == "table" then
+            local itemLocations = entry.itemLocations
+                and (entry.itemLocations[itemID] or entry.itemLocations[tostring(itemID)])
+            local zones = itemLocations
+                and (itemLocations[location.mapID] or itemLocations[tostring(location.mapID)])
+            local subzones = zones and zones[location.zone]
+            local quantity = tonumber(entry.items
+                and (entry.items[itemID] or entry.items[tostring(itemID)])) or 0
+            local samples = tonumber(entry.itemSamplePicks) or 0
+            if subzones and subzones[location.subzone] and quantity > 0 and samples > 0 then
+                local hits = tonumber(entry.itemPicks
+                    and (entry.itemPicks[itemID] or entry.itemPicks[tostring(itemID)])) or 0
+                local mark = {
+                    id = entry.npc,
+                    name = ns.ResolveNPCName(entry.npc, entry.name),
+                    diff = entry.diff or 0,
+                    hits = hits,
+                    samples = samples,
+                    rate = hits / samples * 100,
+                    approximate = entry.itemRatesApproximate,
+                }
+                local key = mark.id and tostring(mark.id) or mark.name
+                local existing
+                for index, previous in ipairs(marks) do
+                    if (previous.id and tostring(previous.id) or previous.name) == key then
+                        existing = index
+                        break
+                    end
+                end
+                if not existing then
+                    marks[#marks + 1] = mark
+                elseif MarkBefore(mark, marks[existing]) then
+                    marks[existing] = mark
+                end
+                table.sort(marks, MarkBefore)
+                if #marks > 3 then marks[4] = nil end
+            end
+        end
+    end
+    location.marks = marks
+    return marks
+end
+
+local function ItemRates(npcs)
+    local marks, rates = {}, {}
+    for _, entry in pairs(npcs or {}) do
+        if type(entry) == "table" and entry.npc then
+            local npcID = tostring(entry.npc)
+            local mark = marks[npcID] or { samples = 0, items = {} }
+            marks[npcID] = mark
+            local samples = tonumber(entry.itemSamplePicks) or 0
+            mark.samples = mark.samples + samples
+            if samples > 0 and entry.itemRatesApproximate then mark.approximate = true end
+            for key, count in pairs(entry.items or {}) do
+                local itemID = tonumber(key)
+                if itemID and (tonumber(count) or 0) > 0 then
+                    local hits = tonumber(entry.itemPicks
+                        and (entry.itemPicks[itemID] or entry.itemPicks[key])) or 0
+                    mark.items[itemID] = (mark.items[itemID] or 0) + hits
+                end
+            end
+        end
+    end
+    for _, mark in pairs(marks) do
+        for itemID, hits in pairs(mark.items) do
+            local rate = rates[itemID] or { hits = 0, samples = 0 }
+            rates[itemID] = rate
+            rate.hits = rate.hits + hits
+            rate.samples = rate.samples + mark.samples
+            if mark.approximate then rate.approximate = true end
+        end
+    end
+    return rates
+end
+
 function LedgerRows.GetRows(view)
     local db, rows = Addon.db, {}
     if view == "history" then
@@ -162,18 +304,24 @@ function LedgerRows.GetRows(view)
             end
     end
     if view == "items" then
+        local locationsByItem = ItemLocations(db.locations)
+        local ratesByItem = ItemRates(db.npcs)
         for itemKey, entry in pairs(db.items or {}) do
             if type(entry) == "table" then
+                local locations = locationsByItem[tonumber(entry.id or itemKey)] or {}
+                local rate = ratesByItem[tonumber(entry.id or itemKey)]
                 rows[#rows + 1] = {
                     id = entry.id or tonumber(itemKey) or 0,
                     name = entry.name or tostring(entry.id or itemKey),
                     link = entry.link,
                     count = entry.count or 0,
                     picks = entry.picks or 0,
-                    dropRate = (Addon.db.itemSamplePicks or 0) > 0
-                        and (entry.picks or 0) / Addon.db.itemSamplePicks * 100 or nil,
-                    dropRateApproximate = entry.dropRateApproximate,
+                    dropRate = rate and rate.samples > 0 and rate.hits / rate.samples * 100 or nil,
+                    dropRateApproximate = rate and rate.approximate,
                     last = entry.last or 0,
+                    locations = locations,
+                    locationKey = entry,
+                    lootCount = #locations,
                 }
             end
         end

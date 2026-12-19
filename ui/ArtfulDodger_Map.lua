@@ -12,10 +12,10 @@ local refreshGeneration = 0
 local mapShowHooked = false
 local locationZoomGeneration = 0
 local selectedLocation
-local MAP_PICKS = "Pockets Lifted"
-local MAP_GAINS = "Ill-Gotten Gains"
-local MAP_PURSE = "Typical Purse"
-local MAP_ITEMS = "Possible Take"
+local MAP_PICKS = "Lifts"
+local MAP_GAINS = "Gains"
+local MAP_PURSE = "Average"
+local MAP_ITEMS = "Take"
 local MIN_MAP_COORDINATE, MAX_MAP_COORDINATE = 0, 1
 local MAX_MAP_ANCESTORS = 100
 local MAX_TOOLTIP_ITEMS = 3

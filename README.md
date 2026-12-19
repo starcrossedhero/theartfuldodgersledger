@@ -6,6 +6,8 @@ The Artful Dodger's Ledger is a World of Warcraft addon for Rogues. It keeps an 
 
 - Records pickpocket attempts, copper, and items, with creature, difficulty, and location statistics.
 - Shows possible take as icons sorted by item rarity and drop rate; hover for quantities and rates.
+- Shows observed locations for each good; click to open the map, or hover for up to three marks ranked by their best overall drop rates by difficulty, across all locations. Mark-to-location links are recorded from new lifts.
+- Calculates each good's Odds from recorded lifts of NPCs that have dropped it, across difficulties; anonymous lifts are excluded from the rate.
 - Shows pickpocket status, estimated refresh timers, and optional loot summaries in unit tooltips.
 - Adds optional badges to target frames and nameplates, with configurable placement and size.
 - Displays optional pickpocket statistics on the world map. Click a Haunts row to open its map and highlight its pin when map statistics are enabled.

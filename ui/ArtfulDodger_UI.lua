@@ -136,7 +136,7 @@ local COLUMNS = {
                 { key = "zone", label = "Haunt", width = 130 },
                 { key = "subzone", label = "Spot", width = 165 },
                 { key = "outcome", label = "Job", width = 90 },
-                { key = "items", label = "Qty", width = 60, ascending = false },
+                { key = "items", label = "Items", width = 60, ascending = false },
                 { key = "copper", label = "Gains", width = 120, ascending = false,
           format = function(v) return ns.Coins(v or 0) end },
     },
@@ -146,46 +146,44 @@ local COLUMNS = {
                     { key = "picks", label = "Lifts", width = 55, ascending = false },
                     { key = "copper", label = "Gains", width = 90, ascending = false,
           format = function(v) return ns.Coins(v or 0) end },
-                    { key = "avgCopper", label = "Avg Purse", width = 90, ascending = false,
+                    { key = "avgCopper", label = "Average", width = 90, ascending = false,
                 format = function(v) return ns.Coins(v or 0) end },
                     { key = "quantity", label = "Items", width = 55, ascending = false },
-                    { key = "loot", label = "Possible Take", width = 300 },
+                    { key = "loot", label = "Take", width = 300 },
     },
     locations = {
-                    { key = "mapID", label = "Map", width = 55, ascending = true },
                     { key = "zone", label = "Haunt", width = 120 },
                     { key = "subzone", label = "Spot", width = 120 },
                     { key = "picks", label = "Lifts", width = 55, ascending = false },
                     { key = "copper", label = "Gains", width = 90, ascending = false,
           format = function(v) return ns.Coins(v or 0) end },
-                    { key = "avgCopper", label = "Avg Purse", width = 90, ascending = false,
+                    { key = "avgCopper", label = "Average", width = 90, ascending = false,
                 format = function(v) return ns.Coins(v or 0) end },
                     { key = "quantity", label = "Items", width = 55, ascending = false },
-                    { key = "loot", label = "Possible Take", width = 250 },
+                    { key = "loot", label = "Take", width = 250 },
         },
         items = {
             { key = "loot", label = "", width = 32 },
-                { key = "name", label = "Find", width = 260 },
-                { key = "count", label = "Quantity", width = 110, ascending = false },
-                { key = "picks", label = "Lifts", width = 110, ascending = false,
-                    format = function(v) return type(v) == "number" and v >= 0 and tostring(v) or "--" end },
-                { key = "dropRate", label = "Take %", width = 85, ascending = false,
-                    format = function(v, row)
+                { key = "name", label = "Find", width = 190 },
+                { key = "count", label = "Items", width = 85, ascending = false },
+                { key = "dropRate", label = "Odds", width = 85, ascending = false,
+                    format = function(v)
                         if type(v) ~= "number" then return "--" end
                         return ("%.1f%%"):format(v)
                     end },
-                { key = "last", label = "Last Lift", width = 140, ascending = false,
+                { key = "last", label = "Latest", width = 110, ascending = false,
                     format = function(v) return type(v) == "number" and v > 0 and date("%m/%d %H:%M", v) or "" end },
+                { key = "goodsLocations", label = "Locations", width = 250 },
     },
         containers = {
                 { key = "name", label = "Box", width = 180 },
                 { key = "openings", label = "Cracked", width = 70, ascending = false },
                 { key = "copper", label = "Gains", width = 100, ascending = false,
                     format = function(v) return ns.Coins(v or 0) end },
-                { key = "avgCopper", label = "Avg Box", width = 100, ascending = false,
+                { key = "avgCopper", label = "Average", width = 100, ascending = false,
                     format = function(v) return ns.Coins(v or 0) end },
                 { key = "quantity", label = "Items", width = 55, ascending = false },
-                { key = "loot", label = "Possible Take", width = 260 },
+                { key = "loot", label = "Take", width = 260 },
         },
 }
 
@@ -357,7 +355,7 @@ function UI:Create()
             button:SetPoint("LEFT", f.header, "LEFT", x, 0)
             button:SetText(column.label)
             button:SetScript("OnClick", SortClick(view, column.key, column.ascending))
-            if column.key == "loot" then button:EnableMouse(false) end
+            if column.key == "loot" or column.key == "goodsLocations" then button:EnableMouse(false) end
             LedgerTable.SetButtonSelected(button, false)
             buttons[index] = button
             x = x + column.width
