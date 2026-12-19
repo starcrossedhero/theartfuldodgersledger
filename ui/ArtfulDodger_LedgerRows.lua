@@ -342,6 +342,56 @@ function LedgerRows.GetLoot(row)
     return row.loot
 end
 
+function LedgerRows.SearchableText(value)
+    return tostring(value or ""):gsub("|T.-|t", "")
+        :gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+end
+
+local function BuildSearchText(row, columns)
+    if not row.searchText then
+        local text, children = {}, {}
+        for _, column in ipairs(columns) do
+            if column.key ~= "loot" and column.key ~= "goodsLocations" then
+                local value = row[column.key]
+                local formatted = column.format and column.format(value, row) or value
+                text[#text + 1] = LedgerRows.SearchableText(formatted)
+            end
+        end
+        if row.lootKey then
+            local entry = row.lootKey
+            for id, count in pairs(entry.items or {}) do
+                if type(tonumber(id) or id) == "number" and (tonumber(count) or 0) > 0 then
+                    local itemID = tonumber(id) or id
+                    local name = entry.itemNames and (entry.itemNames[itemID] or entry.itemNames[tostring(itemID)])
+                    local link = entry.itemLinks and (entry.itemLinks[itemID] or entry.itemLinks[tostring(itemID)])
+                    name = name or (type(link) == "string" and link:match("%[(.-)%]")) or tostring(id)
+                    children[#children + 1] = name
+                end
+            end
+        elseif row.locations then
+            if #row.locations == 0 then text[#text + 1] = "Not recorded" end
+            for _, location in ipairs(row.locations) do
+                children[#children + 1] = location.name
+            end
+        end
+        row.searchText = table.concat(text, "\n"):lower()
+        row.searchChildText = table.concat(children, "\n"):lower()
+    end
+end
+
+function LedgerRows.FilterRows(rows, columns, query)
+    if query == "" then return rows end
+    local filtered = {}
+    for _, row in ipairs(rows) do
+        BuildSearchText(row, columns)
+        local matches = row.searchText:find(query, 1, true)
+        local childMatches = row.searchChildText:find(query, 1, true)
+        row.searchChildMatch = childMatches
+        if matches or childMatches then filtered[#filtered + 1] = row end
+    end
+    return filtered
+end
+
 function LedgerRows.SortRows(rows, sort)
     table.sort(rows, function(a, b)
         local av, bv = a[sort.key], b[sort.key]

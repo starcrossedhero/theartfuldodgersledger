@@ -265,11 +265,47 @@ function UI:Create()
 
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", 48, -12)
-    title:SetPoint("TOPRIGHT", f, "TOPRIGHT", -40, -12)
     title:SetJustifyH("LEFT")
+    title:SetWordWrap(false)
     title:SetText(Addon.title)
 
     CreateFrame("Button", nil, f, "UIPanelCloseButton"):SetPoint("TOPRIGHT", -2, -2)
+
+    local search = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
+    f.search = search
+    f.searchQuery = ""
+    f.pendingSearchQuery = ""
+    search:SetSize(190, 22)
+    search:SetPoint("TOPRIGHT", f, "TOPRIGHT", -45, -9)
+    search:SetAutoFocus(false)
+    search:SetMaxLetters(100)
+    search:SetTextInsets(5, 20, 0, 0)
+    title:SetPoint("RIGHT", search, "LEFT", -10, 0)
+    local placeholder = search:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    placeholder:SetPoint("LEFT", 5, 0)
+    placeholder:SetText("Search this tab")
+    local clear = CreateFrame("Button", nil, search)
+    clear:SetSize(18, 18)
+    clear:SetPoint("RIGHT", -1, 0)
+    clear:SetNormalFontObject("GameFontHighlightSmall")
+    clear:SetText("x")
+    clear:SetScript("OnClick", function() search:SetText(""); search:ClearFocus() end)
+    clear:Hide()
+    search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    search:SetScript("OnTextChanged", function(self)
+        local text = self:GetText()
+        f.pendingSearchQuery = text:lower():match("^%s*(.-)%s*$")
+        placeholder:SetShown(text == "")
+        clear:SetShown(text ~= "")
+        f.searchGeneration = (f.searchGeneration or 0) + 1
+        local generation = f.searchGeneration
+        C_Timer.After(0.15, function()
+            if generation == f.searchGeneration and frame == f and f:IsShown() and activeView ~= "report" then
+                UI:RefreshTable()
+            end
+        end)
+    end)
 
     local panel = f:CreateTexture(nil, "ARTWORK", nil, 1)
     f.panel = panel
@@ -468,6 +504,7 @@ function UI:Create()
         LedgerTable.ReleaseRows(f)
         f.tableRender, f.rowCache = nil, nil
         f.editBox:SetText("")
+        f.search:ClearFocus()
     end)
     f:SetScript("OnSizeChanged", function(self, width)
         self.tableSummary:SetWidth(math.max(100, width - 180))
@@ -602,6 +639,8 @@ function UI:SetView(view)
     frame.copyButton:SetText("Copy Report")
     local isReport = view == "report"
     if isReport then
+        frame.search:ClearFocus()
+        frame.search:Hide()
         frame.reportPaper:Show()
         frame.reportDecoration:Show()
         local _, fontSize, fontFlags = ChatFontNormal:GetFont()
@@ -615,6 +654,7 @@ function UI:SetView(view)
         frame.tableSummary:Hide()
         frame.reportInfo:Show()
     else
+        frame.search:Show()
         frame.reportPaper:Hide()
         frame.reportDecoration:Hide()
         frame.headerScroll:Show()
@@ -660,6 +700,10 @@ function UI:ShowText(text)
 end
 
 function UI:RefreshTable()
+    if frame.searchQuery ~= frame.pendingSearchQuery then
+        frame.scroll:SetVerticalScroll(0)
+        frame.searchQuery = frame.pendingSearchQuery
+    end
     LedgerTable.Refresh(frame, activeView, COLUMNS[activeView], sortState[activeView])
 end
 

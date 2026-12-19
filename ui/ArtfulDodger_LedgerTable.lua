@@ -17,6 +17,54 @@ local FOOTER_COLUMNS = {
 }
 local expandedLoot = setmetatable({}, { __mode = "k" })
 
+local function HighlightText(value, query)
+    local text = tostring(value or "")
+    if query == "" then return text end
+    local searchable = LedgerRows.SearchableText(text):lower()
+    local first, last = searchable:find(query, 1, true)
+    if not first then return text end
+
+    local result, index, visible = {}, 1, 0
+    local color, highlighted = nil, false
+    while index <= #text do
+        local character = text:sub(index, index)
+        local markup
+        if character == "|" then
+            local tail = text:sub(index)
+            markup = tail:match("^|T.-|t") or tail:match("^|c%x%x%x%x%x%x%x%x") or tail:match("^|r")
+        end
+        if markup then
+            if highlighted then
+                result[#result + 1] = "|r" .. (color or "")
+                highlighted = false
+            end
+            result[#result + 1] = markup
+            if markup:sub(1, 2) == "|c" then color = markup end
+            if markup == "|r" then color = nil end
+            index = index + #markup
+        else
+            visible = visible + 1
+            if visible > last then first, last = searchable:find(query, visible, true) end
+            local match = first and visible >= first and visible <= last
+            if match and not highlighted then
+                result[#result + 1] = "|cffffbd3b"
+                highlighted = true
+            elseif not match and highlighted then
+                result[#result + 1] = "|r" .. (color or "")
+                highlighted = false
+            end
+            result[#result + 1] = character
+            index = index + 1
+            if not last then
+                result[#result + 1] = text:sub(index)
+                break
+            end
+        end
+    end
+    if highlighted then result[#result + 1] = "|r" .. (color or "") end
+    return table.concat(result)
+end
+
 function LedgerTable.CreateButton(parent)
     local button = CreateFrame("Button", nil, parent)
     local label = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -95,6 +143,9 @@ local function ShowLootTooltip(button, loaded)
     if not shown or GameTooltip:NumLines() == 0 then
         GameTooltip:SetText(button.itemName or tostring(button.itemID))
     end
+    if button.searchQuery then
+        GameTooltip:AddLine("Search match: " .. HighlightText(button.itemName, button.searchQuery), 1, 1, 1)
+    end
     if button.hasDetails then
         local estimate = button.approximate and " (estimated)" or ""
         GameTooltip:AddLine(" ")
@@ -137,6 +188,10 @@ local function CreateLootButton(row, index)
     button.icon = button:CreateTexture(nil, "ARTWORK")
     button.icon:SetSize(18, 18)
     button.icon:SetPoint("LEFT", button, "LEFT", 1, 0)
+    button.searchHighlight = button:CreateTexture(nil, "BACKGROUND")
+    button.searchHighlight:SetPoint("CENTER", button.icon)
+    button.searchHighlight:SetSize(22, 22)
+    button.searchHighlight:SetColorTexture(1, 0.65, 0.18, 1)
     button:SetScript("OnEnter", function(self)
         ShowLootTooltip(self)
     end)
@@ -147,7 +202,7 @@ local function CreateLootButton(row, index)
     return button
 end
 
-local function RenderLoot(row, items, x, compact, expanded, perLine, sampleLabel)
+local function RenderLoot(row, items, x, compact, expanded, perLine, sampleLabel, query)
     items = items or {}
     local limit = compact and 1 or (expanded and #items or math.min(perLine, #items))
     for index, item in ipairs(items) do
@@ -167,6 +222,8 @@ local function RenderLoot(row, items, x, compact, expanded, perLine, sampleLabel
         button.samplePicks = item.samplePicks or 0
         button.hasDetails = not compact
         button.sampleLabel = sampleLabel
+        button.searchQuery = query ~= "" and item.name:lower():find(query, 1, true) and query or nil
+        button.searchHighlight:SetShown(button.searchQuery ~= nil)
         button.icon:SetTexture(item.icon or ItemIcon(item.id))
         button:Show()
         if GameTooltip:IsOwned(button) then ShowLootTooltip(button) end
@@ -204,7 +261,7 @@ local function ShowGoodsLocationTooltip(button)
     GameTooltip:Show()
 end
 
-local function RenderGoodsLocations(row, locations, x, width, expanded, rowTop, viewportTop, viewportBottom)
+local function RenderGoodsLocations(row, locations, x, width, expanded, rowTop, viewportTop, viewportBottom, query)
     local limit = expanded and #locations or math.min(1, #locations)
     local first = math.max(1, math.floor((viewportTop - rowTop) / ROW_HEIGHT) + 1)
     local last = math.min(limit, math.ceil((viewportBottom - rowTop) / ROW_HEIGHT))
@@ -244,7 +301,7 @@ local function RenderGoodsLocations(row, locations, x, width, expanded, rowTop, 
         button:SetPoint("LEFT", row, "TOPLEFT", x, -ROW_HEIGHT / 2 - (index - 1) * ROW_HEIGHT)
         button:SetWidth(width)
         button.goodsLocation = locations[index]
-        button.label:SetText(locations[index].name)
+        button.label:SetText(HighlightText(locations[index].name, query))
         button.label:SetTextColor(0.82, 0.72, 0.55)
         button:Show()
         if GameTooltip:IsOwned(button) then ShowGoodsLocationTooltip(button) end
@@ -313,6 +370,8 @@ function LedgerTable.ReleaseRows(frame)
             button.averageQuantity, button.dropRate, button.approximate = nil, nil, nil
             button.totalQuantity, button.itemHits, button.samplePicks = nil, nil, nil
             button.hasDetails, button.sampleLabel = nil, nil
+            button.searchQuery = nil
+            button.searchHighlight:Hide()
             button.icon:SetTexture(nil)
         end
         for _, button in ipairs(row.goodsLocationButtons) do
@@ -353,8 +412,9 @@ local function CreateRow(frame)
     end)
     row.expand:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText((expandedLoot[self.lootKey] and "Show fewer " or "Show all ")
+        GameTooltip:SetText((self.expanded and "Show fewer " or "Show all ")
             .. (self.contentLabel or "items"))
+        if self.searchChildMatch then GameTooltip:AddLine("Contains a search match", 1, 0.74, 0.23) end
         GameTooltip:Show()
     end)
     row.expand:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -406,22 +466,26 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
                 cell:SetText("")
                 renderedLoot = true
                 RenderLoot(row, value, rowX + 7, activeView == "items", expanded, perLine,
-                    activeView == "containers" and "openings" or "lifts")
+                    activeView == "containers" and "openings" or "lifts", frame.searchQuery)
             elseif column.key == "goodsLocations" then
-                cell:SetText(#data.locations == 0 and "Not recorded" or "")
+                cell:SetText(HighlightText(#data.locations == 0 and "Not recorded" or "", frame.searchQuery))
                 renderedLocations = true
                 RenderGoodsLocations(row, LedgerRows.GetItemLocations(data), rowX + 7,
                     math.max(1, widths[columnIndex] - 14 - (overflow and 24 or 0)), expanded,
-                    rowTop, viewportTop, viewportBottom)
+                    rowTop, viewportTop, viewportBottom, frame.searchQuery)
             else
-                cell:SetText(column.format and column.format(value, data) or tostring(value or ""))
+                cell:SetText(HighlightText(column.format and column.format(value, data) or value, frame.searchQuery))
             end
             if overflow and (column.key == "goodsLocations" or (column.key == "loot" and activeView ~= "items")) then
                 row.expand.lootKey = data.locationKey or data.lootKey
+                row.expand.searchChildMatch = frame.searchQuery ~= "" and data.searchChildMatch
+                row.expand.expanded = expanded
                 row.expand.contentLabel = column.key == "goodsLocations" and "locations" or "items"
                 row.expand:ClearAllPoints()
                 row.expand:SetPoint("RIGHT", row, "TOPRIGHT", -4, -ROW_HEIGHT / 2)
-                row.expand:SetText(expanded and "-" or "+")
+                local marker = expanded and "-" or "+"
+                if row.expand.searchChildMatch then marker = marker .. "*" end
+                row.expand:SetText(marker)
                 LedgerTable.SetButtonSelected(row.expand, expanded)
                 row.expand:Show()
             end
@@ -512,11 +576,12 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
         end
         frame.rowCache[activeView] = cached
     end
-    local rows = cached.rows
+    local allRows = cached.rows
     if cached.sortKey ~= sort.key or cached.ascending ~= sort.ascending then
-        LedgerRows.SortRows(rows, sort)
+        LedgerRows.SortRows(allRows, sort)
         cached.sortKey, cached.ascending = sort.key, sort.ascending
     end
+    local rows = LedgerRows.FilterRows(allRows, columns, frame.searchQuery)
     local footerTotals = cached.footerTotals or ns.Stats:GetFooterTotals(activeView)
     local footerColumns = FOOTER_COLUMNS[activeView]
     for _, row in ipairs(frame.tableFooter.rows) do
@@ -591,7 +656,7 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
         frame.tableSummary:SetText("Click a row to reveal the location on the map.")
     elseif activeView == "items" then
         local description = "Odds use recorded lifts from marks known to drop each good"
-        for _, item in ipairs(rows) do
+        for _, item in ipairs(allRows) do
             if item.dropRateApproximate then
                 description = description .. " (legacy rates estimated)"
                 break
@@ -601,7 +666,10 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
     elseif activeView == "containers" then
         frame.tableSummary:SetText("Lockboxes cracked, with their gains and possible take")
     end
-    if activeView == "creatures" then
+    if frame.searchQuery ~= "" then
+        frame.tableSummary:SetText(("%d of %d rows match. Totals include all records."):format(#rows, #allRows))
+        frame.empty:SetText("No matching records")
+    elseif activeView == "creatures" then
         frame.empty:SetText("No pockets lifted from these marks yet")
     elseif activeView == "items" then
         frame.empty:SetText("No goods recorded yet")
