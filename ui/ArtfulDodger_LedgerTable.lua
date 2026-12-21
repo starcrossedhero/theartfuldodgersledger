@@ -151,9 +151,9 @@ local function ShowLootTooltip(button, loaded)
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine("Take", 0.9, 0.82, 0.45)
         local average = button.averageQuantity
-            and ("%d%s"):format(math.floor(button.averageQuantity + 0.5), estimate) or "--"
-        local rate = button.dropRate and ("%d%%%s"):format(math.floor(button.dropRate + 0.5), estimate) or "--"
-        GameTooltip:AddDoubleLine("  Quantity (Per Take)", average, 0.9, 0.9, 0.9, 0.7, 0.85, 0.7)
+            and ("%.1f%s"):format(button.averageQuantity, estimate) or "--"
+        local rate = button.dropRate and ("%.1f%%%s"):format(button.dropRate, estimate) or "--"
+        GameTooltip:AddDoubleLine("  Average quantity per drop", average, 0.9, 0.9, 0.9, 0.7, 0.85, 0.7)
         GameTooltip:AddDoubleLine("  Odds", rate, 0.9, 0.9, 0.9, 0.7, 0.85, 0.7)
         if button.samplePicks > 0 then
             GameTooltip:AddLine(("  %d items in %d drops across %d %s"):format(
@@ -235,18 +235,45 @@ end
 
 local function ShowGoodsLocationTooltip(button)
     local location = button.goodsLocation
+    local worldLock = location.worldLock
+    local boxLocation = location.haunt or {}
     GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
     GameTooltip:SetText(location.name)
-    GameTooltip:AddLine(" ")
-    GameTooltip:AddLine("Top marks (overall odds by difficulty)", 0.9, 0.82, 0.45)
-    local marks = LedgerRows.GetLocationMarks(location)
-    for _, mark in ipairs(marks) do
-        local estimate = mark.approximate and " (estimated)" or ""
-        GameTooltip:AddDoubleLine(("%s (difficulty %s)"):format(mark.name, mark.diff),
-            ("%.1f%%%s"):format(mark.rate, estimate), 0.9, 0.9, 0.9, 0.7, 0.85, 0.7)
-        GameTooltip:AddLine(("%d drops in %d lifts"):format(mark.hits, mark.samples), 0.55, 0.55, 0.55)
+    if worldLock then
+        GameTooltip:AddLine(" ")
+        local summary = LedgerRows.GetLocationSummary(boxLocation)
+        local indent = "  "
+        if (tonumber(boxLocation.positionSamples) or 0) > 0 then
+            GameTooltip:AddLine(indent .. "Average player position when lockboxes were cracked",
+                0.7, 0.7, 0.7)
+        end
+        GameTooltip:AddLine(indent .. ("Lockboxes cracked: %d"):format(summary.picks), 1, 1, 1)
+        GameTooltip:AddLine(indent .. ("Gains: %s"):format(ns.Coins(summary.copper)), 1, 1, 1)
+        if summary.picks > 0 then
+            GameTooltip:AddLine(indent .. ("Average: %s"):format(ns.Coins(summary.copper / summary.picks)),
+                1, 1, 1)
+        end
+        if #summary.items > 0 then
+            GameTooltip:AddLine(indent .. "Take:", 0.9, 0.82, 0.45)
+            for index = 1, math.min(3, #summary.items) do
+                local item = summary.items[index]
+                local detail = "x" .. tostring(item.quantity)
+                if item.rate then detail = detail .. (" (%.1f%%)"):format(item.rate) end
+                GameTooltip:AddDoubleLine(indent .. "  " .. item.name, detail, 1, 1, 1, 0.75, 0.85, 0.75)
+            end
+        end
+    else
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Top marks (overall odds by difficulty)", 0.9, 0.82, 0.45)
+        local marks = LedgerRows.GetLocationMarks(location)
+        for _, mark in ipairs(marks) do
+            local estimate = mark.approximate and " (estimated)" or ""
+            GameTooltip:AddDoubleLine(("%s (difficulty %s)"):format(mark.name, mark.diff),
+                ("%.1f%%%s"):format(mark.rate, estimate), 0.9, 0.9, 0.9, 0.7, 0.85, 0.7)
+            GameTooltip:AddLine(("%d drops in %d lifts"):format(mark.hits, mark.samples), 0.55, 0.55, 0.55)
+        end
+        if #marks == 0 then GameTooltip:AddLine("No mark odds recorded here yet", 0.7, 0.7, 0.7) end
     end
-    if #marks == 0 then GameTooltip:AddLine("No mark odds recorded here yet", 0.7, 0.7, 0.7) end
     GameTooltip:AddLine(" ")
     if location.mapID and location.mapID > 0 then
         GameTooltip:AddLine("Click to open the map", 0.7, 0.85, 0.7)
@@ -320,16 +347,17 @@ local function FooterText(column, totals, key)
     return column.format and column.format(value, totals) or tostring(value)
 end
 
-local function RowLayout(data, lootColumn, widths)
-    local key = data.locationKey or data.lootKey
+local function RowLayout(data, lootColumn, widths, expandOutsideLoot)
+    local key = data.locationKey or data.expansionKey or data.lootKey
     local expanded = key and expandedLoot[key]
     local perLine = not data.locationKey and lootColumn
         and math.max(1, math.floor((widths[lootColumn] - 14) / LOOT_BUTTON_WIDTH)) or 1
-    local overflow = key and data.lootCount > perLine
-    if overflow and not data.locationKey then
+    local locationCount = data.locations and #data.locations or 0
+    local overflow = key and (data.lootCount > perLine or (not data.locationKey and locationCount > 1))
+    if overflow and not data.locationKey and not expandOutsideLoot then
         perLine = math.max(1, math.floor((widths[lootColumn] - 14 - 24) / LOOT_BUTTON_WIDTH))
     end
-    local lines = expanded and math.max(1, math.ceil(data.lootCount / perLine)) or 1
+    local lines = expanded and math.max(1, math.ceil(data.lootCount / perLine), locationCount) or 1
     return expanded, perLine, overflow, lines * ROW_HEIGHT
 end
 
@@ -355,7 +383,10 @@ end
 
 function LedgerTable.ClearRows(frame)
     ClearVisibleLoot(frame.tableRender)
-    for _, row in ipairs(frame.rowPool) do ClearRowReferences(row) end
+    for _, row in ipairs(frame.rowPool) do
+        ClearRowReferences(row)
+        row:Hide()
+    end
 end
 
 function LedgerTable.ReleaseRows(frame)
@@ -433,7 +464,8 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
             frame.rowPool[poolIndex] = row
         end
 
-        local expanded, perLine, overflow, rowHeight = RowLayout(data, lootColumn, widths)
+        local expanded, perLine, overflow, rowHeight = RowLayout(data, lootColumn, widths,
+            activeView == "containers")
         local rowTop = rowOffset
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", frame.tableContent, "TOPLEFT", 0, -rowOffset)
@@ -468,19 +500,31 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
                 RenderLoot(row, value, rowX + 7, activeView == "items", expanded, perLine,
                     activeView == "containers" and "openings" or "lifts", frame.searchQuery)
             elseif column.key == "goodsLocations" then
-                cell:SetText(HighlightText(#data.locations == 0 and "Not recorded" or "", frame.searchQuery))
+                local label = not data.locations and "Not tracked"
+                    or (#data.locations == 0 and "Not recorded" or "")
+                cell:SetText(HighlightText(label, frame.searchQuery))
                 renderedLocations = true
-                RenderGoodsLocations(row, LedgerRows.GetItemLocations(data), rowX + 7,
-                    math.max(1, widths[columnIndex] - 14 - (overflow and 24 or 0)), expanded,
-                    rowTop, viewportTop, viewportBottom, frame.searchQuery)
+                if data.locations then
+                    RenderGoodsLocations(row, LedgerRows.GetItemLocations(data), rowX + 7,
+                        math.max(1, widths[columnIndex] - 14 - (overflow and 24 or 0)), expanded,
+                        rowTop, viewportTop, viewportBottom, frame.searchQuery)
+                else
+                    for _, button in ipairs(row.goodsLocationButtons) do
+                        if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+                        button.goodsLocation = nil
+                        button:Hide()
+                    end
+                end
             else
                 cell:SetText(HighlightText(column.format and column.format(value, data) or value, frame.searchQuery))
             end
-            if overflow and (column.key == "goodsLocations" or (column.key == "loot" and activeView ~= "items")) then
-                row.expand.lootKey = data.locationKey or data.lootKey
+            if overflow and (column.key == "goodsLocations"
+                or (column.key == "loot" and activeView ~= "items" and activeView ~= "containers")) then
+                row.expand.lootKey = data.locationKey or data.expansionKey or data.lootKey
                 row.expand.searchChildMatch = frame.searchQuery ~= "" and data.searchChildMatch
                 row.expand.expanded = expanded
-                row.expand.contentLabel = column.key == "goodsLocations" and "locations" or "items"
+                row.expand.contentLabel = activeView == "containers" and "items and locations"
+                    or (column.key == "goodsLocations" and "locations" or "items")
                 row.expand:ClearAllPoints()
                 row.expand:SetPoint("RIGHT", row, "TOPRIGHT", -4, -ROW_HEIGHT / 2)
                 local marker = expanded and "-" or "+"
@@ -526,8 +570,9 @@ function LedgerTable.RefreshVisible(frame)
     local first, last = low, low - 1
     local bottom = offset + frame.scroll:GetHeight()
     while last < count and render.offsets[last + 1] < bottom do last = last + 1 end
-    local firstLine = render.view == "items" and math.floor(offset / ROW_HEIGHT) or nil
-    local lastLine = render.view == "items" and math.ceil(bottom / ROW_HEIGHT) or nil
+    local hasLocationLines = render.view == "items" or render.view == "containers"
+    local firstLine = hasLocationLines and math.floor(offset / ROW_HEIGHT) or nil
+    local lastLine = hasLocationLines and math.ceil(bottom / ROW_HEIGHT) or nil
     if render.renderedFirst == first and render.renderedLast == last
         and render.renderedFirstLine == firstLine and render.renderedLastLine == lastLine then return end
     ClearVisibleLoot(render, first, last)
@@ -542,7 +587,8 @@ local function SetRender(frame, render)
     -- Offsets describe the full sorted row set; only the visible rows get frames.
     render.offsets = { 0 }
     for _, row in ipairs(render.rows) do
-        local _, _, _, height = RowLayout(row, render.lootColumn, render.widths)
+        local _, _, _, height = RowLayout(row, render.lootColumn, render.widths,
+            render.view == "containers")
         render.offsets[#render.offsets + 1] = render.offsets[#render.offsets] + height
     end
     frame.tableContent:SetHeight(math.max(1, render.offsets[#render.offsets]))
@@ -590,12 +636,20 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
     local widths, totalWidth, lootColumn = {}, 0, nil
     for index, column in ipairs(columns) do
         widths[index] = column.width
+        if activeView == "containers" and column.key == "loot" then
+            local maxItems = 0
+            for _, row in ipairs(rows) do maxItems = math.max(maxItems, row.lootCount) end
+            local label = frame.headerButtons[activeView][index]:GetFontString()
+            local minimum = math.ceil(label:GetStringWidth()) + 12
+            widths[index] = math.max(minimum, math.min(column.width, 14 + maxItems * LOOT_BUTTON_WIDTH))
+        end
         local cellKey = footerColumns[column.key]
         if cellKey then
             frame.lootMeasure:SetText(FooterText(column, footerTotals, cellKey))
             widths[index] = math.max(widths[index], math.ceil(frame.lootMeasure:GetStringWidth()) + 12)
         end
-        if (column.key == "loot" and activeView ~= "items") or column.key == "goodsLocations" then
+        if (column.key == "loot" and activeView ~= "items")
+            or (column.key == "goodsLocations" and activeView ~= "containers") then
             lootColumn = index
         end
     end
@@ -604,10 +658,11 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
     local viewportWidth = math.max(1, frame:GetWidth() - 48)
     if totalWidth < viewportWidth then
         local extra = viewportWidth - totalWidth
-        local weight = totalWidth - (activeView == "items" and widths[1] or 0)
+        local fixedColumn = activeView == "items" and 1 or (activeView == "containers" and lootColumn or nil)
+        local weight = totalWidth - (fixedColumn and widths[fixedColumn] or 0)
         local allocated = 0
         for index = 1, #columns do
-            if activeView ~= "items" or index ~= 1 then
+            if index ~= fixedColumn then
                 local addition = index == #columns and extra - allocated
                     or extra * widths[index] / weight
                 widths[index] = widths[index] + addition

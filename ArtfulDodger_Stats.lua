@@ -236,7 +236,7 @@ local function AddChronicle(out, db, sessionStats)
             :format(item.name, item.count)
     end
 
-    local container = TopAggregate(db.containers, "openings")
+    local container = TopAggregate(Addon:GetContainerGroups(), "openings")
     if container then
         out[#out + 1] = ("Most-cracked box: %s (%d opened).")
             :format(container.name, container.openings)

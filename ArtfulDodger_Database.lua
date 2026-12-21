@@ -47,7 +47,7 @@ local function NewDB()
         npcs     = {},   -- ["<npcID>:<difficulty>"] = row
         locations = {},  -- [mapID][zone][subzone] = aggregate
         items    = {},   -- [itemID] = aggregate
-        containers = {}, -- [container itemID] = aggregate
+        containers = {}, -- [container itemID or "GameObject:<id>"] = aggregate
         itemSamplePicks = 0,
         recent   = {},
         recentStart = 1,

@@ -57,13 +57,15 @@ function Addon:TraceLootEvent(event, ...)
     if isCastSent or isCastResult then
         local spellID
         if isCastSent then spellID = select(4, ...) else spellID = select(3, ...) end
-        if ReadableNum(spellID) and spellID ~= ClientCompatibility.pickpocketSpellID then return end
+        if ReadableNum(spellID) and spellID ~= ClientCompatibility.pickpocketSpellID
+            and spellID ~= ClientCompatibility.pickLockSpellID then return end
     elseif event ~= "UNIT_LOOT" and event ~= "LOOT_READY" and event ~= "LOOT_OPENED"
         and event ~= "LOOT_CLOSED" and event ~= "UI_ERROR_MESSAGE" then
         return
     end
 
     local pending = Addon.pending
+    local worldLock = Addon.pendingWorldLock
     local timestamp = ("t=%.3f"):format(GetTime())
     local parts = {
         timestamp, event,
@@ -71,6 +73,13 @@ function Addon:TraceLootEvent(event, ...)
         "age=" .. (pending and ("%.3f"):format(GetTime() - pending.at) or "nil"),
         "pendingGUID=" .. TraceValue(pending and pending.guid),
         "pendingNPC=" .. TraceValue(pending and pending.npc),
+        "worldLock=" .. tostring(worldLock ~= nil),
+        "worldLockAge=" .. (worldLock and ("%.3f"):format(GetTime() - worldLock.at) or "nil"),
+        "worldLockSucceeded=" .. TraceValue(worldLock and worldLock.succeeded),
+        "worldLockTarget=" .. TraceValue(worldLock and worldLock.name),
+        "worldLockCastGUID=" .. TraceValue(worldLock and worldLock.castGUID),
+        "worldLockLootCaptured=" .. tostring(worldLock and worldLock.loot ~= nil),
+        "worldLockObjectID=" .. TraceValue(worldLock and worldLock.loot and worldLock.loot.id),
     }
     local castDetails
     if isCastSent then
@@ -100,11 +109,15 @@ function Addon:TraceLootEvent(event, ...)
         if ReadableNum(count) then
             for slot = 1, count do
                 local sources = { GetLootSourceInfo(slot) }
-                local guids = {}
+                local sourceDetails = {}
                 for source = 1, #sources, 2 do
-                    guids[#guids + 1] = TraceValue(sources[source])
+                    local guid = sources[source]
+                    local objectID = Readable(guid)
+                        and guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")
+                    sourceDetails[#sourceDetails + 1] = TraceValue(guid)
+                        .. "->" .. (objectID or "not-gameobject")
                 end
-                parts[#parts + 1] = "slot" .. slot .. "Sources=" .. table.concat(guids, ",")
+                parts[#parts + 1] = "slot" .. slot .. "Sources=" .. table.concat(sourceDetails, ",")
             end
         end
     elseif event == "UI_ERROR_MESSAGE" then
@@ -114,7 +127,8 @@ function Addon:TraceLootEvent(event, ...)
     end
     Addon:Debug(table.concat(parts, " "))
     if castDetails then Addon:Debug(timestamp, event, table.concat(castDetails, " ")) end
-    if isCastSent or isCastResult or event == "LOOT_READY" or event == "UI_ERROR_MESSAGE" then
+    if isCastSent or isCastResult or event == "LOOT_READY" or event == "LOOT_OPENED"
+        or event == "UI_ERROR_MESSAGE" then
         Addon:Debug(timestamp, event, TraceUnit("target"))
         Addon:Debug(timestamp, event, TraceUnit("mouseover"))
     end
@@ -128,6 +142,7 @@ end
 
 --========== detection ==========
 local ATTEMPT_TIMEOUT = 6
+local LOCK_CAST_TIMEOUT = 30
 local ERROR_TIMEOUT = 3
 
 local function ClearAttempt(self)
@@ -140,9 +155,17 @@ local function RecentAttempt(rec, timeout)
     return age >= 0 and age <= timeout
 end
 
-local function ExpireAttempt(self, field, rec)
-    C_Timer.After(ATTEMPT_TIMEOUT + 0.1, function()
-        if self[field] == rec and not RecentAttempt(rec, ATTEMPT_TIMEOUT) then
+local function ExpireAttempt(self, field, rec, timeout)
+    timeout = timeout or ATTEMPT_TIMEOUT
+    C_Timer.After(timeout + 0.1, function()
+        if self[field] == rec and not RecentAttempt(rec, timeout) then
+            if field == "pendingWorldLock" then
+                TraceLootDecision("Pick Lock tracking expired",
+                    "target=" .. TraceValue(rec.name), "castGUID=" .. TraceValue(rec.castGUID),
+                    "succeeded=" .. tostring(rec.succeeded),
+                    "lootCaptured=" .. tostring(rec.loot ~= nil),
+                    "objectID=" .. TraceValue(rec.loot and rec.loot.id))
+            end
             self[field] = nil
             if field == "pending" then self.lastUnitLoot = nil end
             TraceLootDecision(field .. " attempt expired")
@@ -153,10 +176,12 @@ end
 function Addon:PLAYER_ENTERING_WORLD()
     self:ResetSpawnStates()
     ClearAttempt(self)
+    self.pendingWorldLock = nil
 end
 
 function Addon:ZONE_CHANGED_NEW_AREA()
     ClearAttempt(self)
+    self.pendingWorldLock = nil
 end
 
 local function LocationText(fn)
@@ -253,7 +278,29 @@ local function CastGUIDMatches(expected, actual)
 end
 
 function Addon:UNIT_SPELLCAST_SENT(unit, target, castGUID, spellID)
+    if ReadableNum(spellID) and spellID == ClientCompatibility.pickLockSpellID then
+        local pending = self.pendingWorldLock
+        if RecentAttempt(pending, LOCK_CAST_TIMEOUT) then
+            TraceLootDecision("Pick Lock cast sent ignored: another attempt is pending",
+                "pendingTarget=" .. TraceValue(pending.name),
+                "pendingCastGUID=" .. TraceValue(pending.castGUID),
+                "newTarget=" .. TraceValue(target), "newCastGUID=" .. TraceValue(castGUID),
+                "succeeded=" .. tostring(pending.succeeded))
+            return
+        end
+        ClearAttempt(self)
+        local rec = {
+            at = GetTime(), castGUID = Readable(castGUID) and castGUID or nil,
+            name = Readable(target) and target ~= "" and target or nil,
+        }
+        self.pendingWorldLock = rec
+        ExpireAttempt(self, "pendingWorldLock", rec, LOCK_CAST_TIMEOUT)
+        TraceLootDecision("Pick Lock cast sent", "target=" .. TraceValue(rec.name),
+            "castGUID=" .. TraceValue(rec.castGUID))
+        return
+    end
     if not ReadableNum(spellID) or spellID ~= ClientCompatibility.pickpocketSpellID then return end
+    self.pendingWorldLock = nil
     ClearAttempt(self)
     local targetName = Readable(target) and target ~= "" and target or nil
     local candidates, restricted, restrictedDead = CaptureCandidates(targetName)
@@ -269,6 +316,35 @@ end
 
 function Addon:UNIT_SPELLCAST_SUCCEEDED(unit, castGUID, spellID)
     if not ReadableNum(spellID) then return end
+    if spellID == ClientCompatibility.pickLockSpellID then
+        local rec = self.pendingWorldLock
+        if RecentAttempt(rec, LOCK_CAST_TIMEOUT) and Readable(rec.castGUID)
+            and Readable(castGUID) and not CastGUIDMatches(rec.castGUID, castGUID) then
+            TraceLootDecision("Pick Lock success ignored: cast GUID mismatch",
+                "expected=" .. TraceValue(rec.castGUID), "actual=" .. TraceValue(castGUID),
+                "target=" .. TraceValue(rec.name))
+            self.pendingWorldLock = nil
+            return
+        end
+        if not RecentAttempt(rec, LOCK_CAST_TIMEOUT) then
+            TraceLootDecision("Pick Lock succeeded without a recent cast-sent record",
+                "castGUID=" .. TraceValue(castGUID))
+            rec = {
+                at = GetTime(), castGUID = Readable(castGUID) and castGUID or nil,
+            }
+            self.pendingWorldLock = rec
+        end
+        rec.at = GetTime()
+        rec.succeeded = true
+        if rec.loot then
+            self.pendingWorldLock = nil
+            self:RecordContainerLoot(nil, rec.loot)
+            TraceLootDecision("world lockbox recorded after Pick Lock success")
+        else
+            ExpireAttempt(self, "pendingWorldLock", rec)
+        end
+        return
+    end
     if spellID ~= ClientCompatibility.pickpocketSpellID then return end
     self.db.totals.casts = self.db.totals.casts + 1
 
@@ -313,6 +389,22 @@ function Addon:UNIT_SPELLCAST_SUCCEEDED(unit, castGUID, spellID)
 end
 
 local function MarkCastFailed(self, castGUID, spellID)
+    if ReadableNum(spellID) and spellID == ClientCompatibility.pickLockSpellID then
+        local rec = self.pendingWorldLock
+        if rec and (not Readable(rec.castGUID) or not Readable(castGUID)
+            or CastGUIDMatches(rec.castGUID, castGUID)) then
+            self.pendingWorldLock = nil
+            TraceLootDecision("Pick Lock cast failed", "target=" .. TraceValue(rec.name),
+                "expectedCastGUID=" .. TraceValue(rec.castGUID),
+                "actualCastGUID=" .. TraceValue(castGUID))
+        elseif rec then
+            TraceLootDecision("Pick Lock failure ignored: cast GUID mismatch",
+                "target=" .. TraceValue(rec.name),
+                "expectedCastGUID=" .. TraceValue(rec.castGUID),
+                "actualCastGUID=" .. TraceValue(castGUID))
+        end
+        return
+    end
     if not ReadableNum(spellID) or spellID ~= ClientCompatibility.pickpocketSpellID then return end
     local rec = self.pending or self.sentCast
     if rec and (not Readable(rec.castGUID) or not Readable(castGUID)
@@ -372,6 +464,83 @@ local function ReadLootWindow()
         end
     end
     return rec
+end
+
+local function HandleWorldLockLoot(self, event)
+    local pending = self.pendingWorldLock
+    if not pending then return false end
+    local timeout = pending and pending.succeeded and ATTEMPT_TIMEOUT or LOCK_CAST_TIMEOUT
+    local age = GetTime() - pending.at
+    if not RecentAttempt(pending, timeout) then
+        TraceLootDecision(event .. ": world lock loot ignored: cast window expired",
+            "age=" .. ("%.3f"):format(age), "timeout=" .. timeout,
+            "succeeded=" .. tostring(pending.succeeded), "target=" .. TraceValue(pending.name),
+            "castGUID=" .. TraceValue(pending.castGUID))
+        return false
+    end
+    if pending.loot then
+        TraceLootDecision(event .. ": world lock loot ignored: loot already captured",
+            "objectID=" .. TraceValue(pending.loot.id))
+        return true
+    end
+
+    local guid, objectID
+    local slotCount = GetNumLootItems()
+    if not ReadableNum(slotCount) or slotCount <= 0 then
+        TraceLootDecision(event .. ": world lock loot ignored: no readable loot slots",
+            "slots=" .. TraceValue(slotCount), "target=" .. TraceValue(pending.name),
+            "castGUID=" .. TraceValue(pending.castGUID))
+        return false
+    end
+    for slot = 1, slotCount do
+        local sources = { GetLootSourceInfo(slot) }
+        if #sources == 0 then
+            TraceLootDecision(event .. ": world lock loot ignored: slot has no source",
+                "slot=" .. slot, "target=" .. TraceValue(pending.name),
+                "castGUID=" .. TraceValue(pending.castGUID))
+            return false
+        end
+        for source = 1, #sources, 2 do
+            local sourceGUID = sources[source]
+            local id = Readable(sourceGUID)
+                and sourceGUID:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")
+            if not id then
+                TraceLootDecision(event .. ": world lock loot ignored: source is not a GameObject GUID",
+                    "slot=" .. slot, "source=" .. source, "guid=" .. TraceValue(sourceGUID),
+                    "target=" .. TraceValue(pending.name), "castGUID=" .. TraceValue(pending.castGUID))
+                return false
+            end
+            if guid and guid ~= sourceGUID then
+                TraceLootDecision(event .. ": world lock loot ignored: mixed GameObject sources",
+                    "slot=" .. slot, "source=" .. source, "guid=" .. TraceValue(sourceGUID),
+                    "firstGUID=" .. TraceValue(guid), "objectID=" .. TraceValue(id),
+                    "target=" .. TraceValue(pending.name), "castGUID=" .. TraceValue(pending.castGUID))
+                return false
+            end
+            guid, objectID = sourceGUID, tonumber(id)
+        end
+    end
+    if not objectID then
+        TraceLootDecision(event .. ": world lock loot ignored: no GameObject ID parsed",
+            "target=" .. TraceValue(pending.name), "castGUID=" .. TraceValue(pending.castGUID))
+        return false
+    end
+
+    local loot = ReadLootWindow()
+    loot.id = objectID
+    loot.name = pending.name
+    loot.mapID, loot.zone, loot.subzone, loot.mapX, loot.mapY = PlayerLocation()
+    pending.loot = loot
+    TraceLootDecision(event .. ": world lockbox loot captured",
+        "guid=" .. TraceValue(guid), "objectID=" .. objectID,
+        "target=" .. TraceValue(pending.name), "castGUID=" .. TraceValue(pending.castGUID),
+        "succeeded=" .. tostring(pending.succeeded), "age=" .. ("%.3f"):format(age))
+    if pending.succeeded then
+        self.pendingWorldLock = nil
+        self:RecordContainerLoot(nil, loot)
+        TraceLootDecision("world lockbox recorded")
+    end
+    return true
 end
 
 local function LootSourceMatches(guid)
@@ -516,14 +685,17 @@ local function HandlePickLoot(self, event)
 end
 
 function Addon:LOOT_READY()
+    if HandleWorldLockLoot(self, "LOOT_READY") then return end
     HandlePickLoot(self, "LOOT_READY")
 end
 
 function Addon:LOOT_OPENED(autoLoot, isFromItem)
+    if not isFromItem and HandleWorldLockLoot(self, "LOOT_OPENED") then return end
     local pending = self.pendingContainerOpen
     local pendingItemID = pending and GetTime() - pending.at <= 5 and pending.itemID
     self.pendingContainerOpen = nil
     if isFromItem or pendingItemID then
+        self.pendingWorldLock = nil
         TraceLootDecision("LOOT_OPENED: container; pending pick cleared")
         self:RecordContainerLoot(pendingItemID)
         ClearAttempt(self)
@@ -533,6 +705,13 @@ function Addon:LOOT_OPENED(autoLoot, isFromItem)
 end
 
 function Addon:LOOT_CLOSED()
+    if self.pendingWorldLock and not self.pendingWorldLock.loot then
+        TraceLootDecision("LOOT_CLOSED: pending world lock cleared without captured loot",
+            "target=" .. TraceValue(self.pendingWorldLock.name),
+            "castGUID=" .. TraceValue(self.pendingWorldLock.castGUID),
+            "succeeded=" .. tostring(self.pendingWorldLock.succeeded))
+        self.pendingWorldLock = nil
+    end
     if self.pending then
         TraceLootDecision("LOOT_CLOSED: unresolved pick discarded")
         ClearAttempt(self)

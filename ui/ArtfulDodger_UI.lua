@@ -184,6 +184,7 @@ local COLUMNS = {
                     format = function(v) return ns.Coins(v or 0) end },
                 { key = "quantity", label = "Items", width = 55, ascending = false },
                 { key = "loot", label = "Take", width = 260 },
+                { key = "goodsLocations", label = "Locations", width = 250 },
         },
 }
 

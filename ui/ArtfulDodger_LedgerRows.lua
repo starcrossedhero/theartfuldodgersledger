@@ -79,6 +79,46 @@ local function ItemSummary(counts, names, links, qualities, icons, pickCounts, s
     return items
 end
 
+function LedgerRows.GetLocationSummary(location)
+    location = location or {}
+    local summary = {
+        picks = tonumber(location.picks) or 0,
+        copper = tonumber(location.copper) or 0,
+        items = {},
+    }
+    local samplePicks = tonumber(location.itemSamplePicks) or 0
+    for itemKey, count in pairs(location.items or {}) do
+        local itemID, quantity = tonumber(itemKey), tonumber(count)
+        if itemID and quantity and quantity > 0 then
+            local name = location.itemNames
+                and (location.itemNames[itemKey] or location.itemNames[itemID])
+            local link = location.itemLinks
+                and (location.itemLinks[itemKey] or location.itemLinks[itemID])
+            if not name and type(link) == "string" then name = link:match("%[(.-)%]") end
+            local hits = tonumber(location.itemPicks
+                and (location.itemPicks[itemKey] or location.itemPicks[itemID])) or 0
+            summary.items[#summary.items + 1] = {
+                name = name or tostring(itemID),
+                quantity = quantity,
+                rate = samplePicks > 0 and hits / samplePicks * 100 or nil,
+            }
+        end
+    end
+    table.sort(summary.items, function(a, b)
+        if a.quantity == b.quantity then return a.name < b.name end
+        return a.quantity > b.quantity
+    end)
+    return summary
+end
+
+local function LocationName(mapID, zone, subzone)
+    local place = zone ~= "" and zone or (mapID ~= "0" and "Map " .. mapID or "")
+    if subzone ~= "" and subzone ~= zone then
+        place = place ~= "" and (subzone .. ", " .. place) or subzone
+    end
+    return place
+end
+
 local function ItemLocations(locations)
     local byItem, lookup = {}, {}
     local function GetLocation(itemID, mapID, zone, subzone)
@@ -91,12 +131,9 @@ local function ItemLocations(locations)
         local subzones = zones[zone] or {}
         zones[zone] = subzones
         if not subzones[subzone] then
-            local place = zone ~= "" and zone or (mapID ~= "0" and "Map " .. mapID or "")
-            if subzone ~= "" and subzone ~= zone then
-                place = place ~= "" and (subzone .. ", " .. place) or subzone
-            end
             local location = {
-                name = place, itemID = itemID, mapID = tonumber(mapID), zone = zone, subzone = subzone,
+                name = LocationName(mapID, zone, subzone),
+                itemID = itemID, mapID = tonumber(mapID), zone = zone, subzone = subzone,
             }
             subzones[subzone] = location
             byItem[itemID] = byItem[itemID] or {}
@@ -125,6 +162,22 @@ local function ItemLocations(locations)
         end
     end
     return byItem
+end
+
+local function ContainerLocations(locations)
+    local result = {}
+    for mapID, zones in pairs(locations or {}) do
+        for zone, subzones in pairs(zones) do
+            for subzone, location in pairs(subzones) do
+                result[#result + 1] = {
+                    name = LocationName(tostring(mapID), zone, subzone),
+                    mapID = tonumber(mapID), subzone = subzone,
+                    haunt = location, worldLock = true,
+                }
+            end
+        end
+    end
+    return result
 end
 
 function LedgerRows.GetItemLocations(row)
@@ -285,23 +338,23 @@ function LedgerRows.GetRows(view)
         end
     end
     if view == "containers" then
-        for itemKey, entry in pairs(db.containers or {}) do
-            if type(entry) == "table" then
-                local openings = tonumber(entry.openings) or 0
-                local quantity, lootCount = ItemQuantity(entry.items)
-                rows[#rows + 1] = {
-                    lootKey = entry,
-                    id = entry.id or tonumber(itemKey) or 0,
-                    name = entry.name or tostring(entry.id or itemKey),
-                    openings = openings,
-                    copper = entry.copper or 0,
-                    avgCopper = openings > 0 and (entry.copper or 0) / openings or 0,
-                    quantity = quantity,
-                    lootCount = lootCount,
-                    itemSamplePicks = entry.itemSamplePicks or 0,
-                }
-            end
-            end
+        for _, entry in ipairs(Addon:GetContainerGroups()) do
+            local openings = tonumber(entry.openings) or 0
+            local quantity, lootCount = ItemQuantity(entry.items)
+            rows[#rows + 1] = {
+                lootKey = entry,
+                expansionKey = entry.groupKey,
+                id = entry.id or 0,
+                name = entry.name or tostring(entry.id or 0),
+                openings = openings,
+                copper = entry.copper or 0,
+                avgCopper = openings > 0 and (entry.copper or 0) / openings or 0,
+                quantity = quantity,
+                lootCount = lootCount,
+                itemSamplePicks = entry.itemSamplePicks or 0,
+                locations = entry.world and ContainerLocations(entry.locations) or nil,
+            }
+        end
     end
     if view == "items" then
         local locationsByItem = ItemLocations(db.locations)
@@ -349,8 +402,9 @@ end
 
 local function BuildSearchText(row, columns)
     if not row.searchText then
-        local text, children = {}, {}
+        local text, children, hasLocationColumn = {}, {}, false
         for _, column in ipairs(columns) do
+            if column.key == "goodsLocations" then hasLocationColumn = true end
             if column.key ~= "loot" and column.key ~= "goodsLocations" then
                 local value = row[column.key]
                 local formatted = column.format and column.format(value, row) or value
@@ -368,11 +422,14 @@ local function BuildSearchText(row, columns)
                     children[#children + 1] = name
                 end
             end
-        elseif row.locations then
+        end
+        if row.locations then
             if #row.locations == 0 then text[#text + 1] = "Not recorded" end
             for _, location in ipairs(row.locations) do
                 children[#children + 1] = location.name
             end
+        elseif hasLocationColumn then
+            text[#text + 1] = "Not tracked"
         end
         row.searchText = table.concat(text, "\n"):lower()
         row.searchChildText = table.concat(children, "\n"):lower()

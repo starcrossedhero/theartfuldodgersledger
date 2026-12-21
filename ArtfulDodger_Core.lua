@@ -82,6 +82,7 @@ local ClientCompatibility = {
     interfaceVersion = interfaceVersion,
     projectID = WOW_PROJECT_ID or 0,
     pickpocketSpellID = 921,
+    pickLockSpellID = 1804,
     alreadyPickedMessage = _G.ERR_ALREADY_PICKPOCKETED,
     noPocketsMessage = _G.SPELL_FAILED_TARGET_NO_POCKETS,
     getItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo,
@@ -381,60 +382,14 @@ local function AddItemSample(row, items, onItem)
     return itemCount
 end
 
-function Addon:RecordContainerLoot(fallbackItemID)
-    local rec = self:ReadContainerLoot(fallbackItemID)
-    if not rec then return end
-
-    local itemName, itemLink
-    if type(ClientCompatibility.getItemInfo) == "function" then
-        local ok, name, link = pcall(ClientCompatibility.getItemInfo, rec.id)
-        if ok then
-            itemName = Readable(name) and name or nil
-            itemLink = Readable(link) and link or nil
-        end
-    end
-    rec.name, rec.link = itemName, itemLink
-
-    local container = self.db.containers[rec.id]
-    if not container then
-        container = {
-            id = rec.id, openings = 0, copper = 0, items = {},
-            itemNames = {}, itemLinks = {}, itemPicks = {}, itemSamplePicks = 0,
-        }
-        self.db.containers[rec.id] = container
-    end
-    container.name = rec.name or container.name
-    container.link = rec.link or container.link
-    container.openings = container.openings + 1
-    container.copper = container.copper + rec.copper
-    container.last = time()
-    local itemCount = AddItemSample(container, rec.items)
-    rec.t, rec.itemsCount = time(), itemCount
-    rec.outcome = "Lockbox opened"
-    self:RecordRecent({
-        t = rec.t, name = rec.name or ("Lockbox " .. rec.id), containerID = rec.id,
-        copper = rec.copper, items = itemCount, outcome = rec.outcome,
-    })
-    self:SendMessage(Events.Loot.ContainerRecorded, rec)
-end
-
---========== recording ==========
-local function LocationRow(rec)
-    local locations = Addon.db.locations
+local function LocationRow(locations, rec)
     local mapID = ReadableNum(rec.mapID) and rec.mapID or 0
     local zone = Readable(rec.zone) and rec.zone or ""
     local subzone = Readable(rec.subzone) and rec.subzone or ""
-
-    local byMap = locations[mapID]
-    if not byMap then
-        byMap = {}
-        locations[mapID] = byMap
-    end
-    local byZone = byMap[zone]
-    if not byZone then
-        byZone = {}
-        byMap[zone] = byZone
-    end
+    local byMap = locations[mapID] or {}
+    locations[mapID] = byMap
+    local byZone = byMap[zone] or {}
+    byMap[zone] = byZone
     local row = byZone[subzone]
     if not row then
         row = {
@@ -449,15 +404,7 @@ local function LocationRow(rec)
     return row
 end
 
-function Addon:RecordPick(rec)
-    local t = self.db.totals
-    t.picks  = t.picks + 1
-    t.copper = t.copper + (rec.copper or 0)
-
-    local location = LocationRow(rec)
-    location.picks = location.picks + 1
-    location.copper = location.copper + (rec.copper or 0)
-    location.last = time()
+local function RecordLocationPosition(location, rec)
     if ReadableNum(rec.mapX) and ReadableNum(rec.mapY)
         and rec.mapX >= 0 and rec.mapX <= 1 and rec.mapY >= 0 and rec.mapY <= 1 then
         local samples = tonumber(location.positionSamples) or 0
@@ -465,6 +412,142 @@ function Addon:RecordPick(rec)
         location.positionY = ((tonumber(location.positionY) or 0) * samples + rec.mapY) / (samples + 1)
         location.positionSamples = samples + 1
     end
+end
+
+function Addon:RecordContainerLoot(fallbackItemID, worldContainer)
+    local rec = worldContainer or self:ReadContainerLoot(fallbackItemID)
+    if not rec then return end
+
+    local itemName, itemLink = rec.name, rec.link
+    if not worldContainer and type(ClientCompatibility.getItemInfo) == "function" then
+        local ok, name, link = pcall(ClientCompatibility.getItemInfo, rec.id)
+        if ok then
+            itemName = Readable(name) and name or nil
+            itemLink = Readable(link) and link or nil
+        end
+    end
+    rec.name, rec.link = itemName, itemLink
+
+    local key = worldContainer and ("GameObject:" .. rec.id) or rec.id
+    local container = self.db.containers[key]
+    if not container then
+        container = {
+            id = rec.id, openings = 0, copper = 0, items = {},
+            itemNames = {}, itemLinks = {}, itemPicks = {}, itemSamplePicks = 0,
+        }
+        self.db.containers[key] = container
+    end
+    container.name = rec.name or container.name or (worldContainer and ("Lockbox " .. rec.id) or nil)
+    container.link = rec.link or container.link
+    container.openings = container.openings + 1
+    container.copper = container.copper + rec.copper
+    container.last = time()
+    local itemCount = AddItemSample(container, rec.items)
+    if worldContainer and (rec.mapID or rec.zone or rec.subzone) then
+        container.locations = container.locations or {}
+        local location = LocationRow(container.locations, rec)
+        location.picks = location.picks + 1
+        location.copper = location.copper + rec.copper
+        location.last = container.last
+        RecordLocationPosition(location, rec)
+        AddItemSample(location, rec.items)
+    end
+    rec.t, rec.itemsCount = time(), itemCount
+    rec.outcome = "Lockbox opened"
+    local recent = {
+        t = rec.t, name = rec.name or container.name or ("Lockbox " .. rec.id),
+        copper = rec.copper, items = itemCount, outcome = rec.outcome,
+    }
+    if worldContainer then
+        recent.worldObjectID = rec.id
+        recent.mapID, recent.zone, recent.subzone = rec.mapID, rec.zone, rec.subzone
+    else
+        recent.containerID = rec.id
+    end
+    self:RecordRecent(recent)
+    self:SendMessage(Events.Loot.ContainerRecorded, rec)
+end
+
+local function MergeContainerSamples(group, entry)
+    group.copper = group.copper + (tonumber(entry.copper) or 0)
+    group.itemSamplePicks = group.itemSamplePicks + (tonumber(entry.itemSamplePicks) or 0)
+    if entry.itemRatesApproximate then group.itemRatesApproximate = true end
+    for _, field in ipairs({ "items", "itemPicks" }) do
+        for itemID, value in pairs(entry[field] or {}) do
+            local id = tonumber(itemID) or itemID
+            group[field][id] = (group[field][id] or 0) + (tonumber(value) or 0)
+        end
+    end
+    for _, field in ipairs({ "itemNames", "itemLinks", "itemQualities", "itemIcons" }) do
+        for itemID, value in pairs(entry[field] or {}) do
+            local id = tonumber(itemID) or itemID
+            group[field][id] = group[field][id] or value
+        end
+    end
+end
+
+function Addon:GetContainerGroups()
+    local groups, worldByName = {}, {}
+    for key, entry in pairs(self.db.containers or {}) do
+        if type(entry) == "table" then
+            local isWorld = type(key) == "string" and key:match("^GameObject:%d+$")
+            local name = entry.name
+            if isWorld and type(name) == "string" and name ~= "" then
+                local group = worldByName[name]
+                if not group then
+                    group = {
+                        id = entry.id, name = name, groupKey = "world-lockbox:" .. name, world = true,
+                        openings = 0, copper = 0, itemSamplePicks = 0,
+                        items = {}, itemPicks = {}, itemNames = {}, itemLinks = {},
+                        itemQualities = {}, itemIcons = {}, locations = {},
+                    }
+                    worldByName[name] = group
+                    groups[#groups + 1] = group
+                end
+                group.openings = group.openings + (tonumber(entry.openings) or 0)
+                MergeContainerSamples(group, entry)
+                for _, zones in pairs(entry.locations or {}) do
+                    for _, subzones in pairs(zones) do
+                        for _, location in pairs(subzones) do
+                            local combined = LocationRow(group.locations, location)
+                            combined.kind, combined.boxName = "worldLock", name
+                            combined.itemQualities = combined.itemQualities or {}
+                            combined.itemIcons = combined.itemIcons or {}
+                            combined.picks = combined.picks + (tonumber(location.picks) or 0)
+                            combined.last = math.max(combined.last, tonumber(location.last) or 0)
+                            MergeContainerSamples(combined, location)
+                            local samples = tonumber(location.positionSamples) or 0
+                            if samples > 0 and type(location.positionX) == "number"
+                                and type(location.positionY) == "number" then
+                                local existing = combined.positionSamples or 0
+                                combined.positionX = ((combined.positionX or 0) * existing
+                                    + location.positionX * samples) / (existing + samples)
+                                combined.positionY = ((combined.positionY or 0) * existing
+                                    + location.positionY * samples) / (existing + samples)
+                                combined.positionSamples = existing + samples
+                            end
+                        end
+                    end
+                end
+            else
+                groups[#groups + 1] = entry
+            end
+        end
+    end
+    return groups
+end
+
+--========== recording ==========
+function Addon:RecordPick(rec)
+    local t = self.db.totals
+    t.picks  = t.picks + 1
+    t.copper = t.copper + (rec.copper or 0)
+
+    local location = LocationRow(self.db.locations, rec)
+    location.picks = location.picks + 1
+    location.copper = location.copper + (rec.copper or 0)
+    location.last = time()
+    RecordLocationPosition(location, rec)
     self.db.itemSamplePicks = (self.db.itemSamplePicks or 0) + 1
     local itemCount = AddItemSample(location, rec.items, function(it, quantity, firstInSample)
         local item = self.db.items[it.id]
