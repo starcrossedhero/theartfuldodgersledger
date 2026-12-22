@@ -365,6 +365,9 @@ local function ClearRowReferences(row)
     row.location = nil
     row.expand.lootKey = nil
     row.expand.contentLabel = nil
+    if GameTooltip:IsOwned(row.difficultyIndicator) then GameTooltip:Hide() end
+    row.difficultyIndicator.difficulty = nil
+    row.difficultyIndicator:Hide()
     for _, button in ipairs(row.goodsLocationButtons) do
         if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
         button.goodsLocation = nil
@@ -434,6 +437,26 @@ local function CreateRow(frame)
     end
     row.lootButtons = {}
     row.goodsLocationButtons = {}
+    row.difficultyIndicator = CreateFrame("Button", nil, row)
+    row.difficultyIndicator:SetSize(20, ROW_HEIGHT)
+    local indicatorLabel = row.difficultyIndicator:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    indicatorLabel:SetAllPoints()
+    row.difficultyIndicator:SetFontString(indicatorLabel)
+    row.difficultyIndicator:SetNormalFontObject("GameFontNormalSmall")
+    row.difficultyIndicator:SetHighlightFontObject("GameFontHighlightSmall")
+    row.difficultyIndicator:SetText("(i)")
+    row.difficultyIndicator:SetScript("OnEnter", function(self)
+        local name = type(GetDifficultyInfo) == "function" and GetDifficultyInfo(self.difficulty)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Difficulty")
+        GameTooltip:AddLine(name or "Unknown difficulty", 1, 1, 1)
+        GameTooltip:AddLine(("Difficulty ID: %s"):format(self.difficulty), 0.7, 0.7, 0.7)
+        GameTooltip:Show()
+    end)
+    row.difficultyIndicator:SetScript("OnLeave", function(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
+    row.difficultyIndicator:Hide()
     row.expand = LedgerTable.CreateButton(row)
     row.expand:SetSize(20, 20)
     row.expand:SetScript("OnClick", function(self)
@@ -481,6 +504,9 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
         row:Show()
         row.expand.lootKey = nil
         row.expand:Hide()
+        if GameTooltip:IsOwned(row.difficultyIndicator) then GameTooltip:Hide() end
+        row.difficultyIndicator.difficulty = nil
+        row.difficultyIndicator:Hide()
         local rowX = 0
         local renderedLoot = false
         local renderedLocations = false
@@ -517,6 +543,15 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
                 end
             else
                 cell:SetText(HighlightText(column.format and column.format(value, data) or value, frame.searchQuery))
+                if activeView == "creatures" and column.key == "name" and data.diff ~= 0 then
+                    local nameWidth = widths[columnIndex] - 34
+                    cell:SetWidth(nameWidth)
+                    row.difficultyIndicator:ClearAllPoints()
+                    row.difficultyIndicator:SetPoint("LEFT", row, "TOPLEFT",
+                        rowX + 7 + math.min(cell:GetStringWidth(), nameWidth) + 2, -ROW_HEIGHT / 2)
+                    row.difficultyIndicator.difficulty = data.diff
+                    row.difficultyIndicator:Show()
+                end
             end
             if overflow and (column.key == "goodsLocations"
                 or (column.key == "loot" and activeView ~= "items" and activeView ~= "containers")) then
