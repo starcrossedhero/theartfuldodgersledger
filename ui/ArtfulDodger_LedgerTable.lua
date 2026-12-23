@@ -375,6 +375,7 @@ local function ClearRowReferences(row)
     row.difficultyIndicator.difficulty = nil
     row.difficultyIndicator:Hide()
     if GameTooltip:IsOwned(row.classificationIndicator) then GameTooltip:Hide() end
+    row.classificationIndicator.difficulty = nil
     row.classificationIndicator:Hide()
     for _, button in ipairs(row.goodsLocationButtons) do
         if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
@@ -423,6 +424,11 @@ function LedgerTable.ReleaseRows(frame)
     end
 end
 
+local function DifficultyName(difficulty)
+    local name = type(_G.GetDifficultyInfo) == "function" and _G.GetDifficultyInfo(difficulty)
+    return name or "Unknown difficulty"
+end
+
 local function CreateRow(frame)
     local row = CreateFrame("Button", nil, frame.tableContent)
     row:SetHeight(ROW_HEIGHT)
@@ -454,11 +460,9 @@ local function CreateRow(frame)
     row.difficultyIndicator:SetHighlightFontObject("GameFontHighlightSmall")
     row.difficultyIndicator:SetText("(i)")
     row.difficultyIndicator:SetScript("OnEnter", function(self)
-        local name = type(GetDifficultyInfo) == "function" and GetDifficultyInfo(self.difficulty)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("Difficulty")
-        GameTooltip:AddLine(name or "Unknown difficulty", 1, 1, 1)
-        GameTooltip:AddLine(("Difficulty ID: %s"):format(self.difficulty), 0.7, 0.7, 0.7)
+        GameTooltip:AddLine(DifficultyName(self.difficulty), 1, 1, 1)
         GameTooltip:Show()
     end)
     row.difficultyIndicator:SetScript("OnLeave", function(self)
@@ -472,8 +476,10 @@ local function CreateRow(frame)
     row.classificationIndicator.icon:SetPoint("CENTER")
     row.classificationIndicator:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText("Classification")
-        GameTooltip:AddLine(self.label, 1, 1, 1)
+        GameTooltip:SetText(self.label)
+        if self.difficulty then
+            GameTooltip:AddDoubleLine("Difficulty", DifficultyName(self.difficulty), 1, 1, 1, 1, 1, 1)
+        end
         GameTooltip:Show()
     end)
     row.classificationIndicator:SetScript("OnLeave", function(self)
@@ -531,6 +537,7 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
         row.difficultyIndicator.difficulty = nil
         row.difficultyIndicator:Hide()
         if GameTooltip:IsOwned(row.classificationIndicator) then GameTooltip:Hide() end
+        row.classificationIndicator.difficulty = nil
         row.classificationIndicator:Hide()
         local rowX = 0
         local renderedLoot = false
@@ -572,9 +579,8 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
                     local classification = data.lootKey and data.lootKey.classification
                     local icon = ns.Readable(classification) and CLASSIFICATION_ICONS[classification]
                     local hasDifficulty = data.diff ~= 0
-                    local indicatorCount = (icon and 1 or 0) + (hasDifficulty and 1 or 0)
-                    if indicatorCount > 0 then
-                        local nameWidth = widths[columnIndex] - 14 - indicatorCount * 20
+                    if icon or hasDifficulty then
+                        local nameWidth = widths[columnIndex] - 34
                         cell:SetWidth(nameWidth)
                         local indicatorX = rowX + 7 + math.min(cell:GetStringWidth(), nameWidth) + 2
                         if icon then
@@ -582,10 +588,9 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
                             row.classificationIndicator:SetPoint("LEFT", row, "TOPLEFT", indicatorX, -ROW_HEIGHT / 2)
                             row.classificationIndicator.icon:SetAtlas(icon.atlas)
                             row.classificationIndicator.label = icon.label
+                            row.classificationIndicator.difficulty = hasDifficulty and data.diff or nil
                             row.classificationIndicator:Show()
-                            indicatorX = indicatorX + 20
-                        end
-                        if hasDifficulty then
+                        else
                             row.difficultyIndicator:ClearAllPoints()
                             row.difficultyIndicator:SetPoint("LEFT", row, "TOPLEFT", indicatorX, -ROW_HEIGHT / 2)
                             row.difficultyIndicator.difficulty = data.diff
