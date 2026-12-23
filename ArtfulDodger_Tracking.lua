@@ -244,10 +244,21 @@ local function SnapshotUnit(unit)
             restricted = value
         end
     end
+    local readableGUID = Readable(guid) and NpcID(guid) and guid or nil
+    local classification
+    if readableGUID and type(UnitClassification) == "function" then
+        local classified, value = pcall(UnitClassification, unit)
+        if not classified then
+            Addon:Debug("unit classification unavailable:", unit, TraceValue(value))
+        elseif Readable(value) and value ~= "" then
+            classification = value
+        end
+    end
     return {
         unit = unit,
-        guid = Readable(guid) and NpcID(guid) and guid or nil,
+        guid = readableGUID,
         name = UnitNameIfReadable(unit),
+        classification = classification,
         dead = UnitBool(UnitIsDeadOrGhost, unit),
         restricted = restricted,
     }
@@ -308,6 +319,11 @@ function Addon:UNIT_SPELLCAST_SENT(unit, target, castGUID, spellID)
         at = GetTime(), castGUID = Readable(castGUID) and castGUID or nil,
         candidates = candidates, restricted = restricted, restrictedDead = restrictedDead, diff = Difficulty(),
     }
+    if targetName and #candidates == 1 then
+        local candidate = candidates[1]
+        local row = self.db.npcs[NpcKey(NpcID(candidate.guid), rec.diff)]
+        self:UpdateMarkClassification(row, candidate.classification)
+    end
     self.sentCast = rec
     ExpireAttempt(self, "sentCast", rec)
     TraceLootDecision("pickpocket cast sent:", #candidates, "candidates",
@@ -648,6 +664,7 @@ local function HandlePickLoot(self, event)
         if sourceMatches == true and dead == false and unitLootMatches then
             local loot = ReadLootWindow()
             rec.guid, rec.npc, rec.name = candidate.guid, NpcID(candidate.guid), candidate.name
+            rec.classification = candidate.classification
             rec.copper, rec.items = loot.copper, loot.items
             RecordPendingPick(self, rec, event)
             return
@@ -766,7 +783,10 @@ function Addon:UI_ERROR_MESSAGE(errType, message)
         TraceLootDecision("UI_ERROR_MESSAGE: already picked; attempt cleared")
         if g then self:SetSpawnState(g, "robbed", npc, rec.diff) end
         local row = self:Row(npc, rec.diff)
-        if row then row.already = row.already + 1; row.last = time() end
+        if row then
+            self:UpdateMarkClassification(row, candidate.classification)
+            row.already = row.already + 1; row.last = time()
+        end
         self.db.totals.already = self.db.totals.already + 1
         ClearAttempt(self)
         return
@@ -777,6 +797,7 @@ function Addon:UI_ERROR_MESSAGE(errType, message)
     if reason == "TARGET_NO_POCKETS" then
         if npc then
             local row = self:Row(npc, rec.diff)
+            self:UpdateMarkClassification(row, candidate.classification)
             if row and not row.pickpocketable then
                 if not row.pocketless then
                     row.pocketless = true; row.last = time()

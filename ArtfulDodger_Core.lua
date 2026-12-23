@@ -164,6 +164,12 @@ function Addon:Row(npcID, diff)
     return row
 end
 
+function Addon:UpdateMarkClassification(row, classification)
+    if row and Readable(classification) and classification ~= "" then
+        row.classification = classification
+    end
+end
+
 function Addon:HasPockets(npcID, diff)
     local row = self.db.npcs[NpcKey(npcID, diff or Difficulty())]
     if row and row.pickpocketable then return true end
@@ -568,6 +574,7 @@ function Addon:RecordPick(rec)
     local row = self:Row(rec.npc, rec.diff)
     if row then
         row.name   = row.name or name
+        self:UpdateMarkClassification(row, rec.classification)
         row.pickpocketable = true
         row.pocketless = false
         row.picks  = row.picks + 1
