@@ -90,6 +90,18 @@ function Stats:GetFooterTotals(view, rows)
         end
         return { items = items, copper = copper }
     end
+    if view == "creatures" and rows then
+        local picks, copper, quantity = 0, 0, 0
+        for _, row in ipairs(rows) do
+            picks = picks + (tonumber(row.picks) or 0)
+            copper = copper + (tonumber(row.copper) or 0)
+            quantity = quantity + (tonumber(row.quantity) or 0)
+        end
+        return {
+            picks = picks, copper = copper, quantity = quantity,
+            avgCopper = picks > 0 and copper / picks or 0,
+        }
+    end
     if view == "containers" then
         local openings, copper, items = ContainerTotals(db)
         return {

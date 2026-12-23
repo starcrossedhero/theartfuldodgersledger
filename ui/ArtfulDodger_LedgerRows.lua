@@ -279,13 +279,14 @@ function LedgerRows.GetRows(view)
     if view == "history" then
         for index = 1, #db.recent do
             local entry = Addon:GetRecent(index)
-            local mark = entry.npc and db.npcs[Addon.NpcKey(entry.npc, entry.diff)]
+            local mark = entry.npc and entry.diff ~= nil and db.npcs[Addon.NpcKey(entry.npc, entry.diff)]
             rows[#rows + 1] = {
                 historyIndex = index,
                 time = entry.t or 0,
                 name = entry.name or (entry.npc and tostring(entry.npc)) or "?",
                 classification = mark and mark.classification,
-                diff = entry.diff or 0,
+                diff = entry.diff,
+                isMark = not entry.containerID and not entry.worldObjectID and entry.outcome ~= "Lockbox opened",
                 zone = entry.zone or "",
                 subzone = entry.subzone or "",
                 outcome = entry.outcome or "Picked",
@@ -302,6 +303,7 @@ function LedgerRows.GetRows(view)
                     name = ns.ResolveNPCName(entry.npc, entry.name),
                     classification = entry.classification,
                     diff = entry.diff or 0,
+                    isMark = true,
                     picks = entry.picks or 0,
                     copper = entry.copper or 0,
                     avgCopper = (entry.picks or 0) > 0 and (entry.copper or 0) / entry.picks or 0,
@@ -440,15 +442,149 @@ local function BuildSearchText(row, columns)
     end
 end
 
-function LedgerRows.FilterRows(rows, columns, query)
-    if query == "" then return rows end
+function LedgerRows.GetDifficultyName(difficulty)
+    if type(_G.GetDifficultyInfo) ~= "function" then return nil end
+    local ok, name = pcall(_G.GetDifficultyInfo, difficulty)
+    if not ok then
+        Addon:Debug("difficulty name unavailable for ID", difficulty)
+        return nil
+    end
+    return name
+end
+
+local CLASS_FILTER_OPTIONS = {
+    { value = "normal", name = "normal" },
+    { value = "minus", name = "minus" },
+    { value = "trivial", name = "trivial" },
+    { value = "elite", name = "elite" },
+    { value = "rare", name = "rare" },
+    { value = "rareelite", name = "rare elite" },
+    { value = "rareelite", name = "elite rare" },
+    { value = "worldboss", name = "world boss" },
+    { value = "unknown", name = "unknown" },
+}
+
+local function FilterKey(text)
+    return text:lower():gsub("[%s%p]+", "")
+end
+
+local function WordKey(text)
+    local words = {}
+    for word in text:lower():gmatch("[^%s%p]+") do words[#words + 1] = word end
+    table.sort(words)
+    return table.concat(words, " ")
+end
+
+local function MatchFilterOptions(options, text, field)
+    local key = FilterKey(text)
+    if key == "" then return nil end
+    local words = WordKey(text)
+    local exact, partial = {}, {}
+    for _, option in ipairs(options) do
+        local optionKey = FilterKey(option.name)
+        if key == optionKey or words == WordKey(option.name) then
+            exact[option.value] = true
+        elseif field == "class" and optionKey:sub(1, #key) == key then
+            partial[option.value] = true
+        elseif field == "diff" and not tonumber(key) and optionKey:find(key, 1, true) then
+            partial[option.value] = true
+        end
+    end
+    if field == "diff" and key ~= "world" and key ~= "openworld" and key ~= "unknown" then
+        for value in pairs(partial) do exact[value] = true end
+    end
+    if next(exact) then return exact end
+    if next(partial) then return partial end
+end
+
+local function DifficultyOptions(rows)
+    local options = {
+        { value = 0, name = "world" },
+        { value = 0, name = "open world" },
+        { value = "unknown", name = "unknown" },
+    }
+    local seen = {}
+    for _, row in ipairs(rows) do
+        local diff = row.diff
+        if row.isMark and type(diff) == "number" and diff ~= 0 and not seen[diff] then
+            seen[diff] = true
+            options[#options + 1] = { value = diff, name = tostring(diff) }
+            local name = LedgerRows.GetDifficultyName(diff)
+            if ns.Readable(name) and name ~= "" then
+                options[#options + 1] = { value = diff, name = name }
+            end
+        end
+    end
+    return options
+end
+
+function LedgerRows.ParseSearch(rows, view, query)
+    local result = { text = query, filters = {} }
+    if view ~= "history" and view ~= "creatures" then return result end
+    local tokens = {}
+    for token in query:gmatch("%S+") do tokens[#tokens + 1] = token end
+    local text, index, difficultyOptions = {}, 1, nil
+    while index <= #tokens do
+        local field, value = tokens[index]:match("^(%a+):(.*)$")
+        if field == "class" or field == "diff" then
+            local options = CLASS_FILTER_OPTIONS
+            if field == "diff" then
+                difficultyOptions = difficultyOptions or DifficultyOptions(rows)
+                options = difficultyOptions
+            end
+            local matched, last, candidate = nil, index, value
+            for nextIndex = index, #tokens do
+                if nextIndex > index then
+                    if tokens[nextIndex]:match("^class:") or tokens[nextIndex]:match("^diff:") then break end
+                    candidate = candidate .. " " .. tokens[nextIndex]
+                end
+                local values = MatchFilterOptions(options, candidate, field)
+                if values then matched, last = values, nextIndex end
+            end
+            result.filters[#result.filters + 1] = { field = field, values = matched }
+            if not matched and not result.error then
+                result.error = value == "" and ("Enter a " .. field .. " filter value")
+                    or ("No matching " .. field .. " filter: " .. value)
+            end
+            index = last + 1
+        else
+            text[#text + 1] = tokens[index]
+            index = index + 1
+        end
+    end
+    if #result.filters > 0 then result.text = table.concat(text, " ") end
+    return result
+end
+
+function LedgerRows.FilterRows(rows, columns, search)
+    local query = search.text
+    if query == "" and #search.filters == 0 then return rows end
     local filtered = {}
     for _, row in ipairs(rows) do
-        BuildSearchText(row, columns)
-        local matches = row.searchText:find(query, 1, true)
-        local childMatches = row.searchChildText:find(query, 1, true)
-        row.searchChildMatch = childMatches
-        if matches or childMatches then filtered[#filtered + 1] = row end
+        local matchesFilters = not search.error
+        for _, filter in ipairs(search.filters) do
+            local value
+            if filter.field == "class" then
+                value = row.classification
+                value = ns.Readable(value) and value ~= "" and value or "unknown"
+            else
+                value = type(row.diff) == "number" and row.diff or "unknown"
+            end
+            if not row.isMark or not filter.values or not filter.values[value] then
+                matchesFilters = false
+                break
+            end
+        end
+        row.searchChildMatch = nil
+        if matchesFilters then
+            local matches = query == ""
+            if not matches then
+                BuildSearchText(row, columns)
+                matches = row.searchText:find(query, 1, true)
+                row.searchChildMatch = row.searchChildText:find(query, 1, true)
+            end
+            if matches or row.searchChildMatch then filtered[#filtered + 1] = row end
+        end
     end
     return filtered
 end

@@ -292,6 +292,18 @@ function UI:Create()
     clear:SetText("x")
     clear:SetScript("OnClick", function() search:SetText(""); search:ClearFocus() end)
     clear:Hide()
+    search:SetScript("OnEnter", function(self)
+        if activeView ~= "history" and activeView ~= "creatures" then return end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:SetText("Search")
+        GameTooltip:AddLine("Filter marks with class:rare elite or diff:heroic.", 1, 1, 1, true)
+        GameTooltip:AddLine("Use class:unknown or diff:unknown for missing data; diff:world for the open world.",
+            1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    search:SetScript("OnLeave", function(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
     search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     search:SetScript("OnTextChanged", function(self)

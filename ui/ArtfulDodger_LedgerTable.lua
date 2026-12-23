@@ -425,8 +425,7 @@ function LedgerTable.ReleaseRows(frame)
 end
 
 local function DifficultyName(difficulty)
-    local name = type(_G.GetDifficultyInfo) == "function" and _G.GetDifficultyInfo(difficulty)
-    return name or "Unknown difficulty"
+    return LedgerRows.GetDifficultyName(difficulty) or "Unknown difficulty"
 end
 
 local function CreateRow(frame)
@@ -556,16 +555,16 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
                 cell:SetText("")
                 renderedLoot = true
                 RenderLoot(row, value, rowX + 7, activeView == "items", expanded, perLine,
-                    activeView == "containers" and "openings" or "lifts", frame.searchQuery)
+                    activeView == "containers" and "openings" or "lifts", frame.matchQuery)
             elseif column.key == "goodsLocations" then
                 local label = not data.locations and "Not tracked"
                     or (#data.locations == 0 and "Not recorded" or "")
-                cell:SetText(HighlightText(label, frame.searchQuery))
+                cell:SetText(HighlightText(label, frame.matchQuery))
                 renderedLocations = true
                 if data.locations then
                     RenderGoodsLocations(row, LedgerRows.GetItemLocations(data), rowX + 7,
                         math.max(1, widths[columnIndex] - 14 - (overflow and 24 or 0)), expanded,
-                        rowTop, viewportTop, viewportBottom, frame.searchQuery)
+                        rowTop, viewportTop, viewportBottom, frame.matchQuery)
                 else
                     for _, button in ipairs(row.goodsLocationButtons) do
                         if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
@@ -574,11 +573,11 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
                     end
                 end
             else
-                cell:SetText(HighlightText(column.format and column.format(value, data) or value, frame.searchQuery))
+                cell:SetText(HighlightText(column.format and column.format(value, data) or value, frame.matchQuery))
                 if (activeView == "creatures" or activeView == "history") and column.key == "name" then
                     local classification = data.classification
                     local icon = ns.Readable(classification) and CLASSIFICATION_ICONS[classification]
-                    local hasDifficulty = data.diff ~= 0
+                    local hasDifficulty = data.diff ~= nil and data.diff ~= 0
                     if icon or hasDifficulty then
                         local nameWidth = widths[columnIndex] - 34
                         cell:SetWidth(nameWidth)
@@ -602,7 +601,7 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
             if overflow and (column.key == "goodsLocations"
                 or (column.key == "loot" and activeView ~= "items" and activeView ~= "containers")) then
                 row.expand.lootKey = data.locationKey or data.expansionKey or data.lootKey
-                row.expand.searchChildMatch = frame.searchQuery ~= "" and data.searchChildMatch
+                row.expand.searchChildMatch = frame.matchQuery ~= "" and data.searchChildMatch
                 row.expand.expanded = expanded
                 row.expand.contentLabel = activeView == "containers" and "items and locations"
                     or (column.key == "goodsLocations" and "locations" or "items")
@@ -708,8 +707,11 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
         LedgerRows.SortRows(allRows, sort)
         cached.sortKey, cached.ascending = sort.key, sort.ascending
     end
-    local rows = LedgerRows.FilterRows(allRows, columns, frame.searchQuery)
-    local footerTotals = cached.footerTotals or ns.Stats:GetFooterTotals(activeView)
+    local search = LedgerRows.ParseSearch(allRows, activeView, frame.searchQuery)
+    frame.matchQuery = search.text
+    local rows = LedgerRows.FilterRows(allRows, columns, search)
+    local footerTotals = #search.filters > 0 and ns.Stats:GetFooterTotals(activeView, rows)
+        or cached.footerTotals or ns.Stats:GetFooterTotals(activeView)
     local footerColumns = FOOTER_COLUMNS[activeView]
     for _, row in ipairs(frame.tableFooter.rows) do
         for _, cell in ipairs(row.cells) do cell:Hide() end
@@ -802,8 +804,14 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
     elseif activeView == "containers" then
         frame.tableSummary:SetText("Lockboxes cracked, with their gains and possible take")
     end
-    if frame.searchQuery ~= "" then
-        frame.tableSummary:SetText(("%d of %d rows match. Totals include all records."):format(#rows, #allRows))
+    if search.error then
+        frame.tableSummary:SetText(search.error)
+        frame.empty:SetText("No matching records")
+    elseif frame.searchQuery ~= "" then
+        local totalsLabel = #search.filters == 0 and "Totals include all records."
+            or (activeView == "creatures" and "Totals: matching identified marks."
+                or "Totals: matching recent jobs.")
+        frame.tableSummary:SetText(("%d of %d rows match. %s"):format(#rows, #allRows, totalsLabel))
         frame.empty:SetText("No matching records")
     elseif activeView == "creatures" then
         frame.empty:SetText("No pockets lifted from these marks yet")
