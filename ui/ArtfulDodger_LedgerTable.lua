@@ -575,8 +575,8 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
                 end
             else
                 cell:SetText(HighlightText(column.format and column.format(value, data) or value, frame.searchQuery))
-                if activeView == "creatures" and column.key == "name" then
-                    local classification = data.lootKey and data.lootKey.classification
+                if (activeView == "creatures" or activeView == "history") and column.key == "name" then
+                    local classification = data.classification
                     local icon = ns.Readable(classification) and CLASSIFICATION_ICONS[classification]
                     local hasDifficulty = data.diff ~= 0
                     if icon or hasDifficulty then

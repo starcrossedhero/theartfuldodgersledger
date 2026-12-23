@@ -279,10 +279,13 @@ function LedgerRows.GetRows(view)
     if view == "history" then
         for index = 1, #db.recent do
             local entry = Addon:GetRecent(index)
+            local mark = entry.npc and db.npcs[Addon.NpcKey(entry.npc, entry.diff)]
             rows[#rows + 1] = {
                 historyIndex = index,
                 time = entry.t or 0,
                 name = entry.name or (entry.npc and tostring(entry.npc)) or "?",
+                classification = mark and mark.classification,
+                diff = entry.diff or 0,
                 zone = entry.zone or "",
                 subzone = entry.subzone or "",
                 outcome = entry.outcome or "Picked",
@@ -297,6 +300,7 @@ function LedgerRows.GetRows(view)
                 rows[#rows + 1] = {
                     lootKey = entry,
                     name = ns.ResolveNPCName(entry.npc, entry.name),
+                    classification = entry.classification,
                     diff = entry.diff or 0,
                     picks = entry.picks or 0,
                     copper = entry.copper or 0,
