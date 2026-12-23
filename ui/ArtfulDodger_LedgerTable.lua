@@ -8,6 +8,12 @@ local LedgerRows = ns.LedgerRows
 local ROW_HEIGHT = 24
 local MAX_COLUMNS = 8
 local LOOT_BUTTON_WIDTH = 22
+local CLASSIFICATION_ICONS = {
+    elite = { atlas = "nameplates-icon-elite-gold", label = "Elite" },
+    worldboss = { atlas = "nameplates-icon-elite-gold", label = "World Boss" },
+    rare = { atlas = "UI-HUD-UnitFrame-Target-PortraitOn-Boss-Rare-Star", label = "Rare" },
+    rareelite = { atlas = "nameplates-icon-elite-silver", label = "Rare Elite" },
+}
 local FOOTER_COLUMNS = {
     history = { items = "items", copper = "copper" },
     creatures = { picks = "picks", copper = "copper", avgCopper = "avgCopper", quantity = "quantity" },
@@ -368,6 +374,8 @@ local function ClearRowReferences(row)
     if GameTooltip:IsOwned(row.difficultyIndicator) then GameTooltip:Hide() end
     row.difficultyIndicator.difficulty = nil
     row.difficultyIndicator:Hide()
+    if GameTooltip:IsOwned(row.classificationIndicator) then GameTooltip:Hide() end
+    row.classificationIndicator:Hide()
     for _, button in ipairs(row.goodsLocationButtons) do
         if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
         button.goodsLocation = nil
@@ -457,6 +465,21 @@ local function CreateRow(frame)
         if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     end)
     row.difficultyIndicator:Hide()
+    row.classificationIndicator = CreateFrame("Button", nil, row)
+    row.classificationIndicator:SetSize(20, ROW_HEIGHT)
+    row.classificationIndicator.icon = row.classificationIndicator:CreateTexture(nil, "ARTWORK")
+    row.classificationIndicator.icon:SetSize(16, 16)
+    row.classificationIndicator.icon:SetPoint("CENTER")
+    row.classificationIndicator:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Classification")
+        GameTooltip:AddLine(self.label, 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    row.classificationIndicator:SetScript("OnLeave", function(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
+    row.classificationIndicator:Hide()
     row.expand = LedgerTable.CreateButton(row)
     row.expand:SetSize(20, 20)
     row.expand:SetScript("OnClick", function(self)
@@ -507,6 +530,8 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
         if GameTooltip:IsOwned(row.difficultyIndicator) then GameTooltip:Hide() end
         row.difficultyIndicator.difficulty = nil
         row.difficultyIndicator:Hide()
+        if GameTooltip:IsOwned(row.classificationIndicator) then GameTooltip:Hide() end
+        row.classificationIndicator:Hide()
         local rowX = 0
         local renderedLoot = false
         local renderedLocations = false
@@ -543,14 +568,30 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
                 end
             else
                 cell:SetText(HighlightText(column.format and column.format(value, data) or value, frame.searchQuery))
-                if activeView == "creatures" and column.key == "name" and data.diff ~= 0 then
-                    local nameWidth = widths[columnIndex] - 34
-                    cell:SetWidth(nameWidth)
-                    row.difficultyIndicator:ClearAllPoints()
-                    row.difficultyIndicator:SetPoint("LEFT", row, "TOPLEFT",
-                        rowX + 7 + math.min(cell:GetStringWidth(), nameWidth) + 2, -ROW_HEIGHT / 2)
-                    row.difficultyIndicator.difficulty = data.diff
-                    row.difficultyIndicator:Show()
+                if activeView == "creatures" and column.key == "name" then
+                    local classification = data.lootKey and data.lootKey.classification
+                    local icon = ns.Readable(classification) and CLASSIFICATION_ICONS[classification]
+                    local hasDifficulty = data.diff ~= 0
+                    local indicatorCount = (icon and 1 or 0) + (hasDifficulty and 1 or 0)
+                    if indicatorCount > 0 then
+                        local nameWidth = widths[columnIndex] - 14 - indicatorCount * 20
+                        cell:SetWidth(nameWidth)
+                        local indicatorX = rowX + 7 + math.min(cell:GetStringWidth(), nameWidth) + 2
+                        if icon then
+                            row.classificationIndicator:ClearAllPoints()
+                            row.classificationIndicator:SetPoint("LEFT", row, "TOPLEFT", indicatorX, -ROW_HEIGHT / 2)
+                            row.classificationIndicator.icon:SetAtlas(icon.atlas)
+                            row.classificationIndicator.label = icon.label
+                            row.classificationIndicator:Show()
+                            indicatorX = indicatorX + 20
+                        end
+                        if hasDifficulty then
+                            row.difficultyIndicator:ClearAllPoints()
+                            row.difficultyIndicator:SetPoint("LEFT", row, "TOPLEFT", indicatorX, -ROW_HEIGHT / 2)
+                            row.difficultyIndicator.difficulty = data.diff
+                            row.difficultyIndicator:Show()
+                        end
+                    end
                 end
             end
             if overflow and (column.key == "goodsLocations"

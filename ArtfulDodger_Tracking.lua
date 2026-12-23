@@ -319,7 +319,7 @@ function Addon:UNIT_SPELLCAST_SENT(unit, target, castGUID, spellID)
         at = GetTime(), castGUID = Readable(castGUID) and castGUID or nil,
         candidates = candidates, restricted = restricted, restrictedDead = restrictedDead, diff = Difficulty(),
     }
-    if targetName and #candidates == 1 then
+    if targetName and #candidates == 1 and not restricted then
         local candidate = candidates[1]
         local row = self.db.npcs[NpcKey(NpcID(candidate.guid), rec.diff)]
         self:UpdateMarkClassification(row, candidate.classification)
@@ -784,7 +784,7 @@ function Addon:UI_ERROR_MESSAGE(errType, message)
         if g then self:SetSpawnState(g, "robbed", npc, rec.diff) end
         local row = self:Row(npc, rec.diff)
         if row then
-            self:UpdateMarkClassification(row, candidate.classification)
+            if not rec.restricted then self:UpdateMarkClassification(row, candidate.classification) end
             row.already = row.already + 1; row.last = time()
         end
         self.db.totals.already = self.db.totals.already + 1
@@ -797,7 +797,7 @@ function Addon:UI_ERROR_MESSAGE(errType, message)
     if reason == "TARGET_NO_POCKETS" then
         if npc then
             local row = self:Row(npc, rec.diff)
-            self:UpdateMarkClassification(row, candidate.classification)
+            if not rec.restricted then self:UpdateMarkClassification(row, candidate.classification) end
             if row and not row.pickpocketable then
                 if not row.pocketless then
                     row.pocketless = true; row.last = time()

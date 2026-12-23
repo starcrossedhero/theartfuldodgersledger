@@ -36,6 +36,7 @@ local Events = {
     Loot    = {
         PickRecorded = "ADL_PICK_RECORDED",
         ContainerRecorded = "ADL_CONTAINER_RECORDED",
+        MarkClassificationChanged = "ADL_MARK_CLASSIFICATION_CHANGED",
     },
 }
 ns.Events = Events
@@ -165,8 +166,9 @@ function Addon:Row(npcID, diff)
 end
 
 function Addon:UpdateMarkClassification(row, classification)
-    if row and Readable(classification) and classification ~= "" then
+    if row and Readable(classification) and classification ~= "" and row.classification ~= classification then
         row.classification = classification
+        self:SendMessage(Events.Loot.MarkClassificationChanged)
     end
 end
 
