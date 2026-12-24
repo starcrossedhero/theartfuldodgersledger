@@ -37,6 +37,7 @@ local Events = {
         PickRecorded = "ADL_PICK_RECORDED",
         ContainerRecorded = "ADL_CONTAINER_RECORDED",
         MarkClassificationChanged = "ADL_MARK_CLASSIFICATION_CHANGED",
+        AttributionChanged = "ADL_ATTRIBUTION_CHANGED",
     },
 }
 ns.Events = Events
@@ -172,9 +173,31 @@ function Addon:UpdateMarkClassification(row, classification)
     end
 end
 
+function ns.MarkClassification(row)
+    if not row then return nil end
+    if row.classification then return row.classification end
+    local classification
+    for value, count in pairs(row.manualClassifications or {}) do
+        if count > 0 then
+            if classification then return nil end
+            classification = value
+        end
+    end
+    return classification
+end
+
+function ns.KnownPickpocketable(row)
+    return row and (row.pickpocketable or (row.manualPicks or 0) > 0)
+end
+
+function Addon:TouchMark(row)
+    row.last = time()
+    if row.manualTimes then row.manualBaseLast = row.last end
+end
+
 function Addon:HasPockets(npcID, diff)
     local row = self.db.npcs[NpcKey(npcID, diff or Difficulty())]
-    if row and row.pickpocketable then return true end
+    if ns.KnownPickpocketable(row) then return true end
     return not (row and row.pocketless)
 end
 
@@ -275,7 +298,7 @@ function Addon:GetPickpocketState(unit, guid)
         return IsPickpocketCandidate(unit) and "pocketless" or nil
     end
     local row = self.db.npcs[NpcKey(npc, Difficulty())]
-    local knownPickpocketable = row and row.pickpocketable
+    local knownPickpocketable = ns.KnownPickpocketable(row)
 
     if not IsNPCUnit(unit)
         or UnitBool(UnitIsDeadOrGhost, unit) ~= false
@@ -575,13 +598,15 @@ function Addon:RecordPick(rec)
     local name = Readable(rec.name) and rec.name or nil
     local row = self:Row(rec.npc, rec.diff)
     if row then
-        row.name   = row.name or name
+        if name and (not row.name or row.name == row.manualFallbackName) then
+            row.name, row.manualFallbackName = name, nil
+        end
         self:UpdateMarkClassification(row, rec.classification)
         row.pickpocketable = true
         row.pocketless = false
         row.picks  = row.picks + 1
         row.copper = row.copper + (rec.copper or 0)
-        row.last   = time()
+        self:TouchMark(row)
         AddItemSample(row, rec.items, function(item, _, firstInSample)
             if not firstInSample then return end
             local mapID = ReadableNum(rec.mapID) and rec.mapID or 0
@@ -605,16 +630,162 @@ function Addon:RecordPick(rec)
         spawn.pickedAt, spawn.mapID = GetTime(), rec.mapID
     end
 
-    self:RecordRecent({
+    local recent = {
         t = time(), name = ns.ResolveNPCName(rec.npc, name, row and row.name),
         npc = rec.npc, diff = rec.diff,
         classification = not rec.npc and rec.classification or nil,
+        sources = not rec.npc and rec.sources or nil,
+        sourcesIncomplete = not rec.npc and rec.sourcesIncomplete or nil,
         mapID = rec.mapID, zone = rec.zone, subzone = rec.subzone,
         mapX = rec.mapX, mapY = rec.mapY,
         copper = rec.copper or 0, items = itemCount, outcome = "Picked",
-    })
+    }
+    self:RecordRecent(recent)
+    if not rec.npc and rec.sources and #rec.sources == 1 and not rec.sourcesIncomplete then
+        local ok, err = self:SetPickAttribution(recent, 1, true)
+        if not ok then
+            self:Print("automatic loot attribution failed:", err)
+        else
+            self:Debug("loot source automatically attributed:", recent.npc)
+        end
+    end
 
     self:SendMessage(Events.Loot.PickRecorded, rec)
+end
+
+local function ChangeManualLocation(row, itemID, entry, delta)
+    local mapID = ReadableNum(entry.mapID) and entry.mapID or 0
+    local zone = Readable(entry.zone) and entry.zone or ""
+    local subzone = Readable(entry.subzone) and entry.subzone or ""
+    if mapID == 0 and zone == "" and subzone == "" then return end
+    row.manualItemLocations = row.manualItemLocations or {}
+    local maps = row.manualItemLocations[itemID] or {}
+    row.manualItemLocations[itemID] = maps
+    local zones = maps[mapID] or {}
+    maps[mapID] = zones
+    local subzones = zones[zone] or {}
+    zones[zone] = subzones
+    local count = (subzones[subzone] or 0) + delta
+    subzones[subzone] = count > 0 and count or nil
+end
+
+local function ChangeManualSource(row, entry, source, delta)
+    row.manualPicks = (row.manualPicks or 0) + delta
+    row.picks = row.picks + delta
+    row.copper = row.copper + delta * source.copper
+    if entry.classification then
+        row.manualClassifications = row.manualClassifications or {}
+        local count = (row.manualClassifications[entry.classification] or 0) + delta
+        row.manualClassifications[entry.classification] = count > 0 and count or nil
+    end
+    if not row.manualTimes then
+        row.manualTimes, row.manualBaseLast = {}, row.last or 0
+    end
+    local timestamp = entry.t or 0
+    local times = (row.manualTimes[timestamp] or 0) + delta
+    row.manualTimes[timestamp] = times > 0 and times or nil
+    if delta > 0 then
+        row.last = math.max(row.last or 0, timestamp)
+    elseif timestamp == row.last and times == 0 then
+        row.last = row.manualBaseLast
+        for recorded in pairs(row.manualTimes) do row.last = math.max(row.last, recorded) end
+    end
+    if not next(row.manualTimes) then row.manualTimes, row.manualBaseLast = nil, nil end
+
+    if delta > 0 then
+        AddItemSample(row, source.items, function(item, _, firstInSample)
+            if firstInSample then ChangeManualLocation(row, item.id, entry, 1) end
+        end)
+    else
+        row.itemSamplePicks = row.itemSamplePicks - 1
+        local seen = {}
+        for _, item in ipairs(source.items) do
+            row.items[item.id] = row.items[item.id] - ItemQuantity(item)
+            if row.items[item.id] == 0 then row.items[item.id] = nil end
+            if not seen[item.id] then
+                row.itemPicks[item.id] = row.itemPicks[item.id] - 1
+                if row.itemPicks[item.id] == 0 then row.itemPicks[item.id] = nil end
+                ChangeManualLocation(row, item.id, entry, -1)
+                seen[item.id] = true
+            end
+        end
+    end
+end
+
+function Addon:FinalizePickAttribution(entry)
+    local source = entry.sources and entry.sources[entry.attributionSource]
+    local key = source and NpcKey(source.npc, entry.diff)
+    local row = key and self.db.npcs[key]
+    local timestamp = entry.t or 0
+    local times = row and row.manualTimes and row.manualTimes[timestamp]
+    if not times or times <= 0 then
+        self:Print("unable to finalize expired loot attribution")
+        return
+    end
+    row.manualBaseLast = math.max(row.manualBaseLast or 0, timestamp)
+    row.manualTimes[timestamp] = times > 1 and times - 1 or nil
+    if not next(row.manualTimes) then row.manualTimes, row.manualBaseLast = nil, nil end
+end
+
+function Addon:SetPickAttribution(entry, sourceIndex, automatic)
+    local count = #self.db.recent
+    local present = count > 0 and self:GetRecent(count) == entry
+    if not present then
+        for _, recent in ipairs(self.db.recent) do
+            if recent == entry then present = true; break end
+        end
+    end
+    if not present or type(entry.sources) ~= "table" then
+        return false, "This job is no longer available for attribution."
+    end
+    local source = sourceIndex and entry.sources[sourceIndex]
+    if sourceIndex and (not source or entry.sourcesIncomplete) then
+        return false, "The loot source details are incomplete."
+    end
+    if entry.attributionSource == sourceIndex then
+        if sourceIndex and entry.attributionAutomatic and not automatic then
+            entry.attributionAutomatic = nil
+            self:SendMessage(Events.Loot.AttributionChanged, entry)
+        end
+        return true
+    end
+
+    if entry.attributionSource then
+        local old = entry.sources[entry.attributionSource]
+        local key = old and NpcKey(old.npc, entry.diff)
+        local row = key and self.db.npcs[key]
+        if not row then return false, "The previous mark record is unavailable." end
+        ChangeManualSource(row, entry, old, -1)
+        if row.manualPicks == 0 and row.name == row.manualFallbackName then
+            row.name, row.manualFallbackName = nil, nil
+        end
+        if row.manualCreated and row.picks == 0 and not row.pickpocketable
+            and not row.pocketless and not row.classification and (row.already or 0) == 0 then
+            self.db.npcs[key] = nil
+        end
+    end
+    if source then
+        local key = NpcKey(source.npc, entry.diff)
+        local existing = self.db.npcs[key]
+        local row = self:Row(source.npc, entry.diff)
+        if not existing then
+            row.manualCreated = true
+            row.first = entry.t or row.first
+        end
+        if not row.name and not (ns.MarkCensus and ns.MarkCensus[source.npc]) then
+            row.name = "NPC " .. source.npc
+            row.manualFallbackName = row.name
+        end
+        ChangeManualSource(row, entry, source, 1)
+        entry.npc, entry.name = source.npc, ns.ResolveNPCName(source.npc, row.name)
+    else
+        entry.npc, entry.name = nil, ANONYMOUS_CITIZEN
+    end
+    entry.attributionSource = sourceIndex
+    entry.attributionAutomatic = sourceIndex and automatic or nil
+    ns.LocationMarksGeneration = (ns.LocationMarksGeneration or 0) + 1
+    self:SendMessage(Events.Loot.AttributionChanged, entry)
+    return true
 end
 
 function Addon:ResolvePrice(itemID)

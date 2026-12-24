@@ -195,20 +195,26 @@ local function MarkBefore(a, b)
     return a.diff < b.diff
 end
 
+local function HasItemLocation(locations, location)
+    local itemID = location.itemID
+    local itemLocations = locations and (locations[itemID] or locations[tostring(itemID)])
+    local zones = itemLocations
+        and (itemLocations[location.mapID] or itemLocations[tostring(location.mapID)])
+    local subzones = zones and zones[location.zone]
+    return subzones and subzones[location.subzone]
+end
+
 function LedgerRows.GetLocationMarks(location)
-    if location.marks then return location.marks end
+    local generation = ns.LocationMarksGeneration or 0
+    if location.marks and location.marksGeneration == generation then return location.marks end
     local marks, itemID = {}, location.itemID
     for _, entry in pairs(Addon.db.npcs or {}) do
         if type(entry) == "table" then
-            local itemLocations = entry.itemLocations
-                and (entry.itemLocations[itemID] or entry.itemLocations[tostring(itemID)])
-            local zones = itemLocations
-                and (itemLocations[location.mapID] or itemLocations[tostring(location.mapID)])
-            local subzones = zones and zones[location.zone]
             local quantity = tonumber(entry.items
                 and (entry.items[itemID] or entry.items[tostring(itemID)])) or 0
             local samples = tonumber(entry.itemSamplePicks) or 0
-            if subzones and subzones[location.subzone] and quantity > 0 and samples > 0 then
+            if (HasItemLocation(entry.itemLocations, location) or HasItemLocation(entry.manualItemLocations, location))
+                and quantity > 0 and samples > 0 then
                 local hits = tonumber(entry.itemPicks
                     and (entry.itemPicks[itemID] or entry.itemPicks[tostring(itemID)])) or 0
                 local mark = {
@@ -239,6 +245,7 @@ function LedgerRows.GetLocationMarks(location)
         end
     end
     location.marks = marks
+    location.marksGeneration = generation
     return marks
 end
 
@@ -282,9 +289,10 @@ function LedgerRows.GetRows(view)
             local mark = entry.npc and entry.diff ~= nil and db.npcs[Addon.NpcKey(entry.npc, entry.diff)]
             rows[#rows + 1] = {
                 historyIndex = index,
+                attributionEntry = type(entry.sources) == "table" and #entry.sources > 0 and entry or nil,
                 time = entry.t or 0,
                 name = entry.name or (entry.npc and tostring(entry.npc)) or "?",
-                classification = entry.classification or (mark and mark.classification),
+                classification = entry.classification or ns.MarkClassification(mark),
                 diff = entry.diff,
                 isMark = not entry.containerID and not entry.worldObjectID and entry.outcome ~= "Lockbox opened",
                 zone = entry.zone or "",
@@ -297,12 +305,13 @@ function LedgerRows.GetRows(view)
     elseif view == "creatures" then
         for _, entry in pairs(db.npcs or {}) do
             local name = ns.ResolveNPCName(entry.npc, entry.name)
-            if entry.npc and name ~= "Anonymous Citizen" and not entry.pocketless then
+            if entry.npc and name ~= "Anonymous Citizen"
+                and (not entry.pocketless or (entry.manualPicks or 0) > 0) then
                 local quantity, lootCount = ItemQuantity(entry.items)
                 rows[#rows + 1] = {
                     lootKey = entry,
                     name = name,
-                    classification = entry.classification,
+                    classification = ns.MarkClassification(entry),
                     diff = entry.diff or 0,
                     isMark = true,
                     picks = entry.picks or 0,

@@ -18,7 +18,7 @@ The Artful Dodger's Ledger is a World of Warcraft addon for Rogues. It keeps an 
 - Keeps persistent history and a separate summary for the current play session.
 - Keeps the latest 10,000 jobs in The Take, with sortable columns and totals for those jobs; the chronicle shows the latest 15.
 - Builds a heist chronicle in the report from lifetime records and current-session totals, including the most profitable marks, busiest haunts, and common finds when available.
-- Where unit identity is restricted, target-specific indicators are omitted; eligible loot is recorded anonymously on a best-effort basis.
+- Where unit identity is restricted, target-specific indicators are omitted; loot attribution is best-effort and may require review.
 
 ## Install
 

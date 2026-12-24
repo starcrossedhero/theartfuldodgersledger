@@ -68,7 +68,7 @@ local function OnUnitTooltip(tooltip, data)
             pocketStatus = TIP_ROBBED
         elseif state == "pocketless" then
             pocketStatus = TIP_NO
-        elseif knownTarget or (type(row) == "table" and row.pickpocketable) then
+        elseif knownTarget or (type(row) == "table" and ns.KnownPickpocketable(row)) then
             pocketStatus = TIP_YES
         elseif state == "likely" then
             pocketStatus = TIP_LIKELY

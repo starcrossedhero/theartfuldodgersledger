@@ -66,6 +66,8 @@ function Addon:RecordRecent(entry)
     if #recent < RECENT_LIMIT then
         recent[#recent + 1] = entry
     else
+        local expired = recent[db.recentStart]
+        if expired.attributionSource then self:FinalizePickAttribution(expired) end
         recent[db.recentStart] = entry
         db.recentStart = db.recentStart % RECENT_LIMIT + 1
     end

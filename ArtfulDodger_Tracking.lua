@@ -463,16 +463,21 @@ function Addon:UNIT_LOOT(guid, hasLoot)
     end
 end
 
-local function ReadLootWindow()
+local function ReadLootWindow(includeSources)
     local rec = { copper = 0, items = {} }
+    local byGUID
+    if includeSources then
+        rec.sources, byGUID = {}, {}
+    end
     for slot = 1, (GetNumLootItems() or 0) do
         local texture, name, quantity, _, quality, _, _, _, _, isCoin = GetLootSlotInfo(slot)
         local moneyType = (Enum and Enum.LootSlotType and Enum.LootSlotType.Money) or 2
         if type(GetLootSlotType) == "function" and GetLootSlotType(slot) == moneyType then
             isCoin = true
         end
+        local sources = (isCoin or includeSources) and { GetLootSourceInfo(slot) } or nil
+        local item
         if isCoin then
-            local sources = { GetLootSourceInfo(slot) }
             for source = 2, #sources, 2 do
                 local amount = sources[source]
                 if ReadableNum(amount) then rec.copper = rec.copper + amount end
@@ -481,7 +486,7 @@ local function ReadLootWindow()
             local link = GetLootSlotLink(slot)
             local itemID = Readable(link) and tonumber(link:match("item:(%d+)")) or nil
             if itemID then
-                rec.items[#rec.items + 1] = {
+                item = {
                     id = itemID,
                     qty = ReadableNum(quantity) and quantity or 1,
                     name = Readable(name) and name or (Readable(link) and link:match("%[(.-)%]")),
@@ -489,7 +494,40 @@ local function ReadLootWindow()
                     quality = ReadableNum(quality) and quality or nil,
                     icon = (ReadableNum(texture) or Readable(texture)) and texture or nil,
                 }
+                rec.items[#rec.items + 1] = item
                 Addon:ResolvePrice(itemID)
+            end
+        end
+        if includeSources then
+            local sourceQuantity = 0
+            if #sources == 0 then rec.sourcesIncomplete = true end
+            for index = 1, #sources, 2 do
+                local guid, amount = sources[index], sources[index + 1]
+                local npc = NpcID(guid)
+                if not npc or not ReadableNum(amount) or amount < 0 or (not isCoin and not item) then
+                    rec.sourcesIncomplete = true
+                else
+                    sourceQuantity = sourceQuantity + amount
+                    local source = byGUID[guid]
+                    if not source then
+                        source = { guid = guid, npc = npc, copper = 0, items = {} }
+                        byGUID[guid] = source
+                        rec.sources[#rec.sources + 1] = source
+                    end
+                    if isCoin then
+                        source.copper = source.copper + amount
+                    elseif amount > 0 then
+                        source.items[#source.items + 1] = {
+                            id = item.id, qty = amount, name = item.name, link = item.link,
+                            quality = item.quality, icon = item.icon,
+                        }
+                    else
+                        rec.sourcesIncomplete = true
+                    end
+                end
+            end
+            if not isCoin and (not ReadableNum(quantity) or sourceQuantity ~= quantity) then
+                rec.sourcesIncomplete = true
             end
         end
     end
@@ -705,10 +743,13 @@ local function HandlePickLoot(self, event)
                 end
             end
         end
-        local loot = ReadLootWindow()
+        local loot = ReadLootWindow(true)
         rec.guid, rec.npc, rec.name = nil, nil, nil
         rec.copper, rec.items = loot.copper, loot.items
-        TraceLootDecision(event .. ": recording anonymously with restricted identity")
+        rec.sources, rec.sourcesIncomplete = loot.sources, loot.sourcesIncomplete
+        TraceLootDecision("loot source suggestions", "sources=" .. #loot.sources,
+            "incomplete=" .. tostring(loot.sourcesIncomplete == true))
+        TraceLootDecision(event .. ": recording with restricted identity")
         RecordPendingPick(self, rec, event)
         return
     end
@@ -799,7 +840,8 @@ function Addon:UI_ERROR_MESSAGE(errType, message)
         local row = self:Row(npc, rec.diff)
         if row then
             if not rec.restricted then self:UpdateMarkClassification(row, candidate.classification) end
-            row.already = row.already + 1; row.last = time()
+            row.already = row.already + 1
+            self:TouchMark(row)
         end
         self.db.totals.already = self.db.totals.already + 1
         ClearAttempt(self)
@@ -812,9 +854,10 @@ function Addon:UI_ERROR_MESSAGE(errType, message)
         if npc then
             local row = self:Row(npc, rec.diff)
             if not rec.restricted then self:UpdateMarkClassification(row, candidate.classification) end
-            if row and not row.pickpocketable then
+            if row and not ns.KnownPickpocketable(row) then
                 if not row.pocketless then
-                    row.pocketless = true; row.last = time()
+                    row.pocketless = true
+                    self:TouchMark(row)
                     self.db.totals.pocketless = self.db.totals.pocketless + 1
                 end
                 self:SetSpawnState(g, "pocketless", npc, rec.diff)

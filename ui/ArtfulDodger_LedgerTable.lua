@@ -1,6 +1,7 @@
 local _, ns = ...
 if not ns.Addon then return end
 
+local Addon = ns.Addon
 local LedgerTable = {}
 ns.LedgerTable = LedgerTable
 local LedgerRows = ns.LedgerRows
@@ -22,6 +23,7 @@ local FOOTER_COLUMNS = {
     containers = { openings = "openings", copper = "copper", avgCopper = "avgCopper", quantity = "quantity" },
 }
 local expandedLoot = setmetatable({}, { __mode = "k" })
+local attributionDialog
 
 local function HighlightText(value, query)
     local text = tostring(value or "")
@@ -377,6 +379,9 @@ local function ClearRowReferences(row)
     if GameTooltip:IsOwned(row.classificationIndicator) then GameTooltip:Hide() end
     row.classificationIndicator.difficulty = nil
     row.classificationIndicator:Hide()
+    if GameTooltip:IsOwned(row.attributionButton) then GameTooltip:Hide() end
+    row.attributionButton.entry = nil
+    row.attributionButton:Hide()
     for _, button in ipairs(row.goodsLocationButtons) do
         if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
         button.goodsLocation = nil
@@ -426,6 +431,93 @@ end
 
 local function DifficultyName(difficulty)
     return LedgerRows.GetDifficultyName(difficulty) or "Unknown difficulty"
+end
+
+local function ShowAttributionDialog(parent, entry)
+    if not attributionDialog then
+        local dialog = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+        attributionDialog = dialog
+        dialog:SetSize(440, 350)
+        dialog:SetPoint("CENTER")
+        dialog:SetFrameStrata("FULLSCREEN_DIALOG")
+        dialog:SetClampedToScreen(true)
+        dialog:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+            edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+            tile = true, tileSize = 32, edgeSize = 32,
+            insets = { left = 8, right = 8, top = 8, bottom = 8 } })
+        local title = dialog:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        title:SetPoint("TOP", 0, -18)
+        title:SetText("Confirm the mark")
+        dialog.message = dialog:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        dialog.message:SetPoint("TOPLEFT", 22, -45)
+        dialog.message:SetPoint("TOPRIGHT", -22, -45)
+        dialog.message:SetJustifyH("LEFT")
+        dialog.message:SetHeight(48)
+        local close = CreateFrame("Button", nil, dialog, "UIPanelCloseButton")
+        close:SetPoint("TOPRIGHT", -4, -4)
+        dialog.scroll = CreateFrame("ScrollFrame", nil, dialog, "UIPanelScrollFrameTemplate")
+        dialog.scroll:SetPoint("TOPLEFT", 22, -100)
+        dialog.scroll:SetPoint("BOTTOMRIGHT", -40, 50)
+        dialog.content = CreateFrame("Frame", nil, dialog.scroll)
+        dialog.content:SetWidth(370)
+        dialog.scroll:SetScrollChild(dialog.content)
+        dialog.buttons = {}
+        dialog.anonymous = LedgerTable.CreateButton(dialog)
+        dialog.anonymous:SetSize(180, 24)
+        dialog.anonymous:SetPoint("BOTTOM", 0, 17)
+        dialog.anonymous:SetText("Keep anonymous")
+        dialog.anonymous:SetScript("OnClick", function(self)
+            local ok, err = Addon:SetPickAttribution(self:GetParent().entry, nil)
+            if not ok then Addon:Print(err); return end
+            self:GetParent():Hide()
+            ns.UI:RefreshIfShown()
+        end)
+    end
+    local dialog = attributionDialog
+    dialog.entry = entry
+    local message = "Select a source only if its loot came from the picked target."
+    if entry.sourcesIncomplete then
+        message = "Some source details are unavailable. This job cannot be safely attributed."
+    elseif #entry.sources > 1 then
+        message = message .. "\nMultiple loot sources were present; only the selected source's loot is attributed."
+    elseif entry.attributionAutomatic then
+        message = "The only source was selected automatically; it is not a verified target."
+            .. "\nConfirm it below or clear the attribution."
+    else
+        message = message .. "\nThe source is a suggestion, not a verified target."
+    end
+    dialog.message:SetText(message)
+    dialog.anonymous:SetText(entry.attributionSource and "Clear attribution" or "Keep anonymous")
+    for index, source in ipairs(entry.sources) do
+        local button = dialog.buttons[index]
+        if not button then
+            button = LedgerTable.CreateButton(dialog.content)
+            dialog.buttons[index] = button
+            button:SetHeight(28)
+            button:SetPoint("TOPLEFT", 0, -(index - 1) * 28)
+            button:SetPoint("TOPRIGHT", 0, -(index - 1) * 28)
+            button:SetScript("OnClick", function(self)
+                local ok, err = Addon:SetPickAttribution(attributionDialog.entry, self.sourceIndex)
+                if not ok then Addon:Print(err); return end
+                attributionDialog:Hide()
+                ns.UI:RefreshIfShown()
+            end)
+        end
+        local count = 0
+        for _, item in ipairs(source.items) do count = count + item.qty end
+        local name = (ns.MarkCensus and ns.MarkCensus[source.npc]) or ("NPC " .. source.npc)
+        button.sourceIndex = index
+        button:SetText(("%s (#%d, %s) - %s, %d items"):format(
+            name, source.npc, source.guid:sub(-8), ns.CoinsText(source.copper), count))
+        button:SetEnabled(not entry.sourcesIncomplete)
+        LedgerTable.SetButtonSelected(button, entry.attributionSource == index)
+        button:Show()
+    end
+    for index = #entry.sources + 1, #dialog.buttons do dialog.buttons[index]:Hide() end
+    dialog.content:SetHeight(math.max(1, #entry.sources * 28))
+    dialog.scroll:SetVerticalScroll(0)
+    dialog.scroll:UpdateScrollChildRect()
+    dialog:Show()
 end
 
 local function CreateRow(frame)
@@ -485,6 +577,29 @@ local function CreateRow(frame)
         if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     end)
     row.classificationIndicator:Hide()
+    row.attributionButton = LedgerTable.CreateButton(row)
+    row.attributionButton:SetSize(20, ROW_HEIGHT)
+    row.attributionButton:SetText("?")
+    row.attributionButton:SetScript("OnClick", function(self)
+        if self.entry then ShowAttributionDialog(frame, self.entry) end
+    end)
+    row.attributionButton:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Review possible loot sources")
+        if self.entry and self.entry.attributionAutomatic then
+            GameTooltip:AddLine("Automatically attributed; the target is not verified.", 1, 1, 1, true)
+        else
+            GameTooltip:AddLine("The source is not automatically matched to the target.", 1, 1, 1, true)
+        end
+        if self.entry and #self.entry.sources > 1 then
+            GameTooltip:AddLine("This job's totals include multiple loot sources.", 1, 0.74, 0.23, true)
+        end
+        GameTooltip:Show()
+    end)
+    row.attributionButton:SetScript("OnLeave", function(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
+    row.attributionButton:Hide()
     row.expand = LedgerTable.CreateButton(row)
     row.expand:SetSize(20, 20)
     row.expand:SetScript("OnClick", function(self)
@@ -538,6 +653,9 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
         if GameTooltip:IsOwned(row.classificationIndicator) then GameTooltip:Hide() end
         row.classificationIndicator.difficulty = nil
         row.classificationIndicator:Hide()
+        if GameTooltip:IsOwned(row.attributionButton) then GameTooltip:Hide() end
+        row.attributionButton.entry = nil
+        row.attributionButton:Hide()
         local rowX = 0
         local renderedLoot = false
         local renderedLocations = false
@@ -578,8 +696,11 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
                     local classification = data.classification
                     local icon = ns.Readable(classification) and CLASSIFICATION_ICONS[classification]
                     local hasDifficulty = data.diff ~= nil and data.diff ~= 0
-                    if icon or hasDifficulty then
-                        local nameWidth = widths[columnIndex] - 34
+                    local hasAttribution = activeView == "history" and data.attributionEntry
+                    if icon or hasDifficulty or hasAttribution then
+                        local indicators = (icon or hasDifficulty) and 1 or 0
+                        if hasAttribution then indicators = indicators + 1 end
+                        local nameWidth = math.max(1, widths[columnIndex] - 12 - indicators * 20)
                         cell:SetWidth(nameWidth)
                         local indicatorX = rowX + 7 + math.min(cell:GetStringWidth(), nameWidth) + 2
                         if icon then
@@ -589,11 +710,18 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
                             row.classificationIndicator.label = icon.label
                             row.classificationIndicator.difficulty = hasDifficulty and data.diff or nil
                             row.classificationIndicator:Show()
-                        else
+                        elseif hasDifficulty then
                             row.difficultyIndicator:ClearAllPoints()
                             row.difficultyIndicator:SetPoint("LEFT", row, "TOPLEFT", indicatorX, -ROW_HEIGHT / 2)
                             row.difficultyIndicator.difficulty = data.diff
                             row.difficultyIndicator:Show()
+                        end
+                        if icon or hasDifficulty then indicatorX = indicatorX + 20 end
+                        if hasAttribution then
+                            row.attributionButton:ClearAllPoints()
+                            row.attributionButton:SetPoint("LEFT", row, "TOPLEFT", indicatorX, -ROW_HEIGHT / 2)
+                            row.attributionButton.entry = data.attributionEntry
+                            row.attributionButton:Show()
                         end
                     end
                 end
