@@ -441,6 +441,7 @@ function Badges:Init()
     end
     Addon:RegisterMessage(ns.Events.Loot.PickRecorded, self, "OnPickRecorded")
     Addon:RegisterMessage(ns.Events.Loot.AttributionChanged, self, "Refresh")
+    Addon:RegisterMessage(ns.Events.History.RecordsDeleted, self, "Refresh")
     RefreshCurrent()
     Addon:Debug("badges ready")
 end

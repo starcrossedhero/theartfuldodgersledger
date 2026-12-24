@@ -61,6 +61,15 @@ function Addon:GetRecent(index)
     return recent[((self.db.recentStart - 1 + index - 1) % #recent) + 1]
 end
 
+function Addon:IsRecent(entry)
+    local recent = self.db.recent
+    if self.recentIndexSource ~= recent then
+        self.recentIndexSource, self.recentIndex = recent, {}
+        for _, record in ipairs(recent) do self.recentIndex[record] = true end
+    end
+    return self.recentIndex[entry] == true
+end
+
 function Addon:RecordRecent(entry)
     local db, recent = self.db, self.db.recent
     if #recent < RECENT_LIMIT then
@@ -68,9 +77,11 @@ function Addon:RecordRecent(entry)
     else
         local expired = recent[db.recentStart]
         if expired.attributionSource then self:FinalizePickAttribution(expired) end
+        if self.recentIndexSource == recent then self.recentIndex[expired] = nil end
         recent[db.recentStart] = entry
         db.recentStart = db.recentStart % RECENT_LIMIT + 1
     end
+    if self.recentIndexSource == recent then self.recentIndex[entry] = true end
 end
 
 function Addon:InitializeDatabase()

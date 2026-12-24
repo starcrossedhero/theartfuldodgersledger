@@ -19,6 +19,7 @@ function Stats:ResetSession()
     session = {
         start = time(), picks = 0, copper = 0, items = 0,
         pocketItems = 0, containers = 0, containerCopper = 0, containerItems = 0,
+        records = setmetatable({}, { __mode = "k" }),
     }
 end
 
@@ -27,6 +28,7 @@ function Stats:ResetHistory()
     db.totals = { casts = 0, picks = 0, already = 0, pocketless = 0, copper = 0 }
     db.npcs, db.recent = {}, {}
     db.recentStart = 1
+    Addon.recentIndexSource, Addon.recentIndex = nil, nil
     db.locations = {}
     db.items = {}
     db.containers = {}
@@ -38,10 +40,15 @@ function Stats:OnContainerRecorded(rec)
     if not session then return end
     session.containers = session.containers + 1
     session.containerCopper = session.containerCopper + (rec.copper or 0)
+    local items = 0
     for _, item in ipairs(rec.items or {}) do
         local quantity = item.qty or 1
+        items = items + quantity
         session.items = session.items + quantity
         session.containerItems = session.containerItems + quantity
+    end
+    if rec.historyEntry then
+        session.records[rec.historyEntry] = { container = true, copper = rec.copper or 0, items = items }
     end
 end
 
@@ -49,10 +56,31 @@ function Stats:OnPickRecorded(rec)
     if not session then return end
     session.picks  = session.picks + 1
     session.copper = session.copper + (rec.copper or 0)
+    local items = 0
     for _, item in ipairs(rec.items) do
         local quantity = item.qty or 1
+        items = items + quantity
         session.items = session.items + quantity
         session.pocketItems = session.pocketItems + quantity
+    end
+    if rec.historyEntry then
+        session.records[rec.historyEntry] = { copper = rec.copper or 0, items = items }
+    end
+end
+
+function Stats:RemoveRecent(entry)
+    local record = session and session.records[entry]
+    if not record then return end
+    session.records[entry] = nil
+    session.items = session.items - record.items
+    if record.container then
+        session.containers = session.containers - 1
+        session.containerCopper = session.containerCopper - record.copper
+        session.containerItems = session.containerItems - record.items
+    else
+        session.picks = session.picks - 1
+        session.copper = session.copper - record.copper
+        session.pocketItems = session.pocketItems - record.items
     end
 end
 

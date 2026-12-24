@@ -16,6 +16,7 @@ local frame
 local activeView = "history"
 local refreshPending = false
 local refreshGeneration = 0
+local DELETE_RECORDS = addonName .. "_DELETE_RECORDS"
 local sortState = {
     history = { key = "time", ascending = false },
     creatures = { key = "avgCopper", ascending = false },
@@ -214,8 +215,30 @@ function UI:Init()
     Addon:RegisterMessage(ns.Events.Loot.MarkClassificationChanged, self, "QueueRefreshIfShown")
     Addon:RegisterMessage(ns.Events.Loot.AttributionChanged, self, "QueueRefreshIfShown")
     Addon:RegisterMessage(ns.Events.History.AttemptRecorded, self, "QueueRefreshIfShown")
+    Addon:RegisterMessage(ns.Events.History.RecordsDeleted, self, "QueueRefreshIfShown")
     Addon:RegisterMessage(ns.Events.Session.Reset, self, "RefreshIfShown")
     Addon:RegisterMessage(ns.Events.History.Reset, self, "RefreshIfShown")
+    StaticPopupDialogs[DELETE_RECORDS] = {
+        text = "Are you sure you want to delete %s records?\n\nKnown statistics will be adjusted where possible, but some aggregate details may remain.",
+        button1 = "Delete",
+        button2 = CANCEL,
+        OnAccept = function(_, selected)
+            if type(selected) ~= "table" then
+                Addon:Print("unable to delete records: selection is unavailable")
+                return
+            end
+            local deleted, incomplete = Addon:DeleteRecent(selected)
+            Addon:Print(("Deleted %d records."):format(deleted))
+            if incomplete > 0 then
+                Addon:Print(("%d records could not be fully removed from all statistics."):format(incomplete))
+            end
+            UI:RefreshIfShown()
+        end,
+        timeout = 0,
+        whileDead = true,
+        hideOnEscape = true,
+        preferredIndex = 3,
+    }
     self:RefreshMinimapButton()
     local listener = CreateFrame("Frame")
     listener:RegisterEvent("PLAYER_LOGIN")
@@ -227,6 +250,80 @@ function UI:Init()
     end)
 end
 
+function UI:UpdateTakeActions()
+    if not frame then return end
+    local count, unconfirmed = 0, 0
+    for entry in pairs(frame.historySelection) do
+        if not Addon:IsRecent(entry) then
+            frame.historySelection[entry] = nil
+        else
+            count = count + 1
+            if type(entry.sources) == "table" then unconfirmed = unconfirmed + 1 end
+        end
+    end
+    if frame.historyAnchor and not Addon:IsRecent(frame.historyAnchor) then frame.historyAnchor = nil end
+    local selected = activeView == "history" and count > 0
+    local showBulk = selected and unconfirmed > 0
+    frame.deleteRecords:SetShown(selected)
+    frame.confirmRecords:SetShown(showBulk)
+    frame.clearRecords:SetShown(showBulk)
+    local reserved = showBulk and 472 or (selected and 260 or 180)
+    frame.tableSummary:SetWidth(math.max(60, frame:GetWidth() - reserved))
+    if selected then
+        frame.tableSummary:SetText(("%d selected (Ctrl-click, Shift-click)"):format(count))
+    elseif frame.baseTableSummary then
+        frame.tableSummary:SetText(frame.baseTableSummary)
+    end
+end
+
+function UI:DeleteSelected()
+    local selected, count = {}, 0
+    for entry in pairs(frame.historySelection) do
+        if Addon:IsRecent(entry) then
+            selected[entry] = true
+            count = count + 1
+        end
+    end
+    if count == 0 then
+        self:UpdateTakeActions()
+        return
+    end
+    if not StaticPopup_Show(DELETE_RECORDS, tostring(count), nil, selected) then
+        Addon:Print("unable to show the delete confirmation")
+    end
+end
+
+function UI:BulkAttribution(confirm)
+    local changed, skipped, attempted = 0, 0, false
+    for entry in pairs(frame.historySelection) do
+        if Addon:IsRecent(entry) and type(entry.sources) == "table" then
+            local source = confirm and entry.attributionSource or nil
+            if confirm and (not source or entry.sourcesIncomplete) then
+                skipped = skipped + 1
+            else
+                attempted = true
+                local ok, err = Addon:ConfirmPickAttribution(entry, source, true)
+                if ok then
+                    changed = changed + 1
+                else
+                    skipped = skipped + 1
+                    Addon:Print("unable to update attribution:", err)
+                end
+            end
+        end
+    end
+    if attempted then
+        Addon:SendMessage(ns.Events.Loot.MarkClassificationChanged)
+        Addon:SendMessage(ns.Events.Loot.AttributionChanged)
+    end
+    local action = confirm and "Confirmed" or "Cleared"
+    Addon:Print(("%s %d records; skipped %d."):format(action, changed, skipped))
+    if confirm and skipped > 0 then
+        Addon:Print("Records without a selected, complete source cannot be confirmed in bulk.")
+    end
+    self:RefreshIfShown()
+end
+
 function UI:Create()
     local f = CreateFrame("Frame", "ArtfulDodgerFrame", UIParent, "BackdropTemplate")
     f:SetSize(940, 600)
@@ -234,6 +331,7 @@ function UI:Create()
     f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true)
     f:SetResizable(true)
+    f.historySelection = {}
     f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
@@ -507,6 +605,7 @@ function UI:Create()
     f.tableSummary = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     f.tableSummary:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 14)
     f.tableSummary:SetJustifyH("LEFT")
+    f.tableSummary:SetWordWrap(false)
     f.tableSummary:SetTextColor(0.72, 0.67, 0.55)
 
     f.scroll:HookScript("OnVerticalScroll", function() LedgerTable.RefreshVisible(f) end)
@@ -614,6 +713,23 @@ function UI:Create()
         if not f.diagnosticText then print(Addon.prefix .. "selected - press Ctrl+C") end
     end)
 
+    local function TakeButton(text, rightOf, width, onClick)
+        local button = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+        button:SetSize(width, 22)
+        if rightOf then
+            button:SetPoint("RIGHT", rightOf, "LEFT", -6, 0)
+        else
+            button:SetPoint("BOTTOMRIGHT", -32, 12)
+        end
+        button:SetText(text)
+        button:SetScript("OnClick", onClick)
+        button:Hide()
+        return button
+    end
+    f.deleteRecords = TakeButton("Delete", nil, 90, function() UI:DeleteSelected() end)
+    f.clearRecords = TakeButton("Clear All", f.deleteRecords, 90, function() UI:BulkAttribution(false) end)
+    f.confirmRecords = TakeButton("Confirm All", f.clearRecords, 90, function() UI:BulkAttribution(true) end)
+
     f.reportInfo = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     f.reportInfo:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 16)
     f.reportInfo:SetPoint("RIGHT", copy, "LEFT", -10, 0)
@@ -648,10 +764,12 @@ function UI:SetView(view)
         frame.scroll:SetVerticalScroll(0)
     end
     activeView = view
+    self:UpdateTakeActions()
     frame.tableSummary:SetWidth(math.max(100, frame:GetWidth() - 180))
     frame.diagnosticText = false
     frame.copyButton:SetText("Copy Report")
     local isReport = view == "report"
+    frame.copyButton:SetShown(isReport)
     if isReport then
         frame.search:ClearFocus()
         frame.search:Hide()

@@ -32,7 +32,11 @@ end
 local Events = {
     UI      = { Toggle = "ADL_UI_TOGGLE" },
     Session = { Reset  = "ADL_SESSION_RESET" },
-    History = { Reset  = "ADL_HISTORY_RESET", AttemptRecorded = "ADL_HISTORY_ATTEMPT_RECORDED" },
+    History = {
+        Reset = "ADL_HISTORY_RESET",
+        AttemptRecorded = "ADL_HISTORY_ATTEMPT_RECORDED",
+        RecordsDeleted = "ADL_HISTORY_RECORDS_DELETED",
+    },
     Loot    = {
         PickRecorded = "ADL_PICK_RECORDED",
         ContainerRecorded = "ADL_CONTAINER_RECORDED",
@@ -166,10 +170,10 @@ function Addon:Row(npcID, diff)
     return row
 end
 
-function Addon:UpdateMarkClassification(row, classification)
+function Addon:UpdateMarkClassification(row, classification, deferNotification)
     if row and Readable(classification) and classification ~= "" and row.classification ~= classification then
         row.classification = classification
-        self:SendMessage(Events.Loot.MarkClassificationChanged)
+        if not deferNotification then self:SendMessage(Events.Loot.MarkClassificationChanged) end
     end
 end
 
@@ -386,6 +390,14 @@ local function ItemQuantity(item)
     return ReadableNum(item.qty) and item.qty > 0 and item.qty or 1
 end
 
+local function CompactItemDetails(items)
+    local details = {}
+    for _, item in ipairs(items or {}) do
+        details[#details + 1] = { id = item.id, qty = ItemQuantity(item) }
+    end
+    return details
+end
+
 local function AddItemSample(row, items, onItem)
     row.items = row.items or {}
     row.itemNames = row.itemNames or {}
@@ -490,14 +502,17 @@ function Addon:RecordContainerLoot(fallbackItemID, worldContainer)
     local recent = {
         t = rec.t, name = rec.name or container.name or ("Lockbox " .. rec.id),
         copper = rec.copper, items = itemCount, outcome = rec.outcome,
+        itemDetails = CompactItemDetails(rec.items),
     }
     if worldContainer then
         recent.worldObjectID = rec.id
         recent.mapID, recent.zone, recent.subzone = rec.mapID, rec.zone, rec.subzone
+        recent.mapX, recent.mapY = rec.mapX, rec.mapY
     else
         recent.containerID = rec.id
     end
     self:RecordRecent(recent)
+    rec.historyEntry = recent
     self:SendMessage(Events.Loot.ContainerRecorded, rec)
 end
 
@@ -644,8 +659,10 @@ function Addon:RecordPick(rec)
         mapID = rec.mapID, zone = rec.zone, subzone = rec.subzone,
         mapX = rec.mapX, mapY = rec.mapY,
         copper = rec.copper or 0, items = itemCount, outcome = "Picked",
+        itemDetails = CompactItemDetails(rec.items),
     }
     self:RecordRecent(recent)
+    rec.historyEntry = recent
     if not rec.npc and rec.sources and #rec.sources == 1 and not rec.sourcesIncomplete then
         local ok, err = self:SetPickAttribution(recent, 1, true)
         if not ok then
@@ -732,15 +749,8 @@ function Addon:FinalizePickAttribution(entry)
     if not next(row.manualTimes) then row.manualTimes, row.manualBaseLast = nil, nil end
 end
 
-function Addon:SetPickAttribution(entry, sourceIndex, automatic)
-    local count = #self.db.recent
-    local present = count > 0 and self:GetRecent(count) == entry
-    if not present then
-        for _, recent in ipairs(self.db.recent) do
-            if recent == entry then present = true; break end
-        end
-    end
-    if not present or type(entry.sources) ~= "table" then
+function Addon:SetPickAttribution(entry, sourceIndex, automatic, deferNotification)
+    if not self:IsRecent(entry) or type(entry.sources) ~= "table" then
         return false, "This job is no longer available for attribution."
     end
     local source = sourceIndex and entry.sources[sourceIndex]
@@ -750,7 +760,7 @@ function Addon:SetPickAttribution(entry, sourceIndex, automatic)
     if entry.attributionSource == sourceIndex then
         if sourceIndex and entry.attributionAutomatic and not automatic then
             entry.attributionAutomatic = nil
-            self:SendMessage(Events.Loot.AttributionChanged, entry)
+            if not deferNotification then self:SendMessage(Events.Loot.AttributionChanged, entry) end
         end
         return true
     end
@@ -788,23 +798,24 @@ function Addon:SetPickAttribution(entry, sourceIndex, automatic)
     end
     entry.attributionSource = sourceIndex
     entry.attributionAutomatic = sourceIndex and automatic or nil
+    entry.markItemDetails, entry.markCopper = nil, nil
     ns.LocationMarksGeneration = (ns.LocationMarksGeneration or 0) + 1
-    self:SendMessage(Events.Loot.AttributionChanged, entry)
+    if not deferNotification then self:SendMessage(Events.Loot.AttributionChanged, entry) end
     return true
 end
 
-local function CompletePickAttribution(self, entry)
+local function CompletePickAttribution(self, entry, deferNotification)
     entry.sources, entry.sourcesIncomplete = nil, nil
     entry.attributionSource, entry.attributionAutomatic = nil, nil
     ns.LocationMarksGeneration = (ns.LocationMarksGeneration or 0) + 1
-    self:SendMessage(Events.Loot.AttributionChanged, entry)
+    if not deferNotification then self:SendMessage(Events.Loot.AttributionChanged, entry) end
     return true
 end
 
-function Addon:ConfirmPickAttribution(entry, sourceIndex)
-    local ok, err = self:SetPickAttribution(entry, sourceIndex)
+function Addon:ConfirmPickAttribution(entry, sourceIndex, deferNotification)
+    local ok, err = self:SetPickAttribution(entry, sourceIndex, nil, deferNotification)
     if not ok then return false, err end
-    if not sourceIndex then return CompletePickAttribution(self, entry) end
+    if not sourceIndex then return CompletePickAttribution(self, entry, deferNotification) end
 
     local source = entry.sources[sourceIndex]
     local row = self.db.npcs[NpcKey(source.npc, entry.diff)]
@@ -824,12 +835,236 @@ function Addon:ConfirmPickAttribution(entry, sourceIndex)
     if row.manualPicks == 0 then
         row.manualPicks, row.manualClassifications, row.manualItemLocations = nil, nil, nil
     end
-    self:UpdateMarkClassification(row, entry.classification)
+    self:UpdateMarkClassification(row, entry.classification, deferNotification)
     AddItemSample(row, source.items, function(item, _, firstInSample)
         if firstInSample then RecordItemLocation(row, item, entry) end
     end)
 
-    return CompletePickAttribution(self, entry)
+    entry.markItemDetails, entry.markCopper = CompactItemDetails(source.items), source.copper
+    return CompletePickAttribution(self, entry, deferNotification)
+end
+
+local function ItemCounts(items)
+    if type(items) ~= "table" then return nil end
+    local counts, total = {}, 0
+    for _, item in ipairs(items) do
+        if type(item) ~= "table" or not ReadableNum(item.id) then return nil end
+        local quantity = ItemQuantity(item)
+        counts[item.id] = (counts[item.id] or 0) + quantity
+        total = total + quantity
+    end
+    return counts, total
+end
+
+local function RecordedItems(entry)
+    local counts, total = ItemCounts(entry.itemDetails)
+    if counts and total == entry.items then return entry.itemDetails end
+    if entry.items == 0 then return {} end
+    if type(entry.sources) ~= "table" or entry.sourcesIncomplete then return nil end
+    local items, copper = {}, 0
+    for _, source in ipairs(entry.sources) do
+        if not ReadableNum(source.copper) or type(source.items) ~= "table" then return nil end
+        copper = copper + source.copper
+        for _, item in ipairs(source.items) do items[#items + 1] = item end
+    end
+    counts, total = ItemCounts(items)
+    if counts and total == entry.items and copper == entry.copper then return items end
+end
+
+local function SubtractValue(row, key, amount)
+    if type(row) ~= "table" or not ReadableNum(row[key]) or not ReadableNum(amount)
+        or amount < 0 or row[key] < amount then return false end
+    row[key] = row[key] - amount
+    return true
+end
+
+local function SubtractSample(row, items)
+    local counts = ItemCounts(items)
+    if not counts or type(row) ~= "table" or not ReadableNum(row.itemSamplePicks)
+        or row.itemSamplePicks < 1 then return false end
+    for id, quantity in pairs(counts) do
+        if not row.items or not ReadableNum(row.items[id]) or row.items[id] < quantity
+            or not row.itemPicks or not ReadableNum(row.itemPicks[id]) or row.itemPicks[id] < 1 then
+            return false
+        end
+    end
+    row.itemSamplePicks = row.itemSamplePicks - 1
+    for id, quantity in pairs(counts) do
+        row.items[id] = row.items[id] - quantity
+        row.itemPicks[id] = row.itemPicks[id] - 1
+        if row.items[id] == 0 then row.items[id] = nil end
+        if row.itemPicks[id] == 0 then row.itemPicks[id] = nil end
+    end
+    return true
+end
+
+local function SubtractGlobalItems(db, items)
+    local counts = ItemCounts(items)
+    if not counts or not ReadableNum(db.itemSamplePicks) or db.itemSamplePicks < 1 then return false end
+    for id, quantity in pairs(counts) do
+        local item = db.items[id]
+        if not item or not ReadableNum(item.count) or item.count < quantity
+            or not ReadableNum(item.picks) or item.picks < 1 then return false end
+    end
+    db.itemSamplePicks = db.itemSamplePicks - 1
+    for id, quantity in pairs(counts) do
+        local item = db.items[id]
+        item.count, item.picks = item.count - quantity, item.picks - 1
+        if item.count == 0 and item.picks == 0 then db.items[id] = nil end
+    end
+    return true
+end
+
+local function ExistingLocation(locations, entry)
+    local mapID = ReadableNum(entry.mapID) and entry.mapID or 0
+    local zone = Readable(entry.zone) and entry.zone or ""
+    local subzone = Readable(entry.subzone) and entry.subzone or ""
+    local byMap = locations and locations[mapID]
+    local byZone = byMap and byMap[zone]
+    return byZone and byZone[subzone]
+end
+
+local function PruneLocation(locations, entry)
+    local mapID = ReadableNum(entry.mapID) and entry.mapID or 0
+    local zone = Readable(entry.zone) and entry.zone or ""
+    local subzone = Readable(entry.subzone) and entry.subzone or ""
+    local byMap = locations and locations[mapID]
+    local byZone = byMap and byMap[zone]
+    local row = byZone and byZone[subzone]
+    if row and row.picks == 0 and row.copper == 0 and row.itemSamplePicks == 0
+        and (row.positionSamples or 0) == 0 and not next(row.items or {}) then
+        byZone[subzone] = nil
+        if not next(byZone) then byMap[zone] = nil end
+        if not next(byMap) then locations[mapID] = nil end
+    end
+end
+
+local function SubtractPosition(row, entry)
+    if not ReadableNum(entry.mapX) or not ReadableNum(entry.mapY) then return false end
+    local samples = row and row.positionSamples
+    if not ReadableNum(samples) or samples < 1
+        or not ReadableNum(row.positionX) or not ReadableNum(row.positionY) then return false end
+    if samples == 1 then
+        row.positionSamples, row.positionX, row.positionY = nil, nil, nil
+    else
+        row.positionX = (row.positionX * samples - entry.mapX) / (samples - 1)
+        row.positionY = (row.positionY * samples - entry.mapY) / (samples - 1)
+        row.positionSamples = samples - 1
+    end
+    return true
+end
+
+local function SubtractTake(row, countKey, entry, items)
+    local complete = SubtractValue(row, countKey, 1)
+    if not SubtractValue(row, "copper", entry.copper) then complete = false end
+    if not SubtractSample(row, items) then complete = false end
+    return complete
+end
+
+local function LatestMayBeDeleted(row, entry)
+    return row and ReadableNum(row.last) and row.last <= (entry.t or 0)
+end
+
+local function RemovePick(self, entry, items)
+    local complete = true
+    if entry.attributionSource then
+        local ok, err = self:SetPickAttribution(entry, nil, nil, true)
+        if not ok then return false, err end
+    elseif entry.npc then
+        local row = self.db.npcs[NpcKey(entry.npc, entry.diff)]
+        local markItems = entry.markItemDetails or items
+        local markEntry = { copper = entry.markCopper or entry.copper, t = entry.t }
+        if not SubtractTake(row, "picks", markEntry, markItems) then complete = false end
+        if row and row.picks == 0 and row.copper == 0 and row.itemSamplePicks == 0
+            and (row.already or 0) == 0 and not row.pocketless and not next(row.items or {}) then
+            self.db.npcs[NpcKey(entry.npc, entry.diff)] = nil
+        elseif row then
+            if LatestMayBeDeleted(row, entry) then complete = false end
+            for _, item in ipairs(markItems or {}) do
+                if not row.items then
+                    complete = false
+                elseif not row.items[item.id] then
+                    if row.itemLocations then row.itemLocations[item.id] = nil end
+                    if row.manualItemLocations then row.manualItemLocations[item.id] = nil end
+                else
+                    complete = false
+                end
+            end
+        end
+    end
+
+    if not SubtractValue(self.db.totals, "picks", 1) then complete = false end
+    if not SubtractValue(self.db.totals, "copper", entry.copper) then complete = false end
+    if not SubtractGlobalItems(self.db, items) then complete = false end
+    for _, item in ipairs(items or {}) do
+        if LatestMayBeDeleted(self.db.items[item.id], entry) then complete = false end
+    end
+    local location = ExistingLocation(self.db.locations, entry)
+    if not SubtractTake(location, "picks", entry, items) then complete = false end
+    if ReadableNum(entry.mapX) and ReadableNum(entry.mapY)
+        and not SubtractPosition(location, entry) then complete = false end
+    PruneLocation(self.db.locations, entry)
+    if LatestMayBeDeleted(ExistingLocation(self.db.locations, entry), entry) then complete = false end
+    return true, complete
+end
+
+local function RemoveContainer(self, entry, items)
+    local key = entry.worldObjectID and ("GameObject:" .. entry.worldObjectID) or entry.containerID
+    local container = key and self.db.containers[key]
+    local complete = SubtractTake(container, "openings", entry, items)
+    if entry.worldObjectID then
+        local location = container and ExistingLocation(container.locations, entry)
+        if not SubtractTake(location, "picks", entry, items) then complete = false end
+        if ReadableNum(entry.mapX) and ReadableNum(entry.mapY) then
+            if not SubtractPosition(location, entry) then complete = false end
+        elseif location and (location.positionSamples or 0) > 0 and not entry.itemDetails then
+            complete = false
+        end
+        if container then PruneLocation(container.locations, entry) end
+        if container and LatestMayBeDeleted(ExistingLocation(container.locations, entry), entry) then
+            complete = false
+        end
+    end
+    if container and container.openings == 0 and container.copper == 0 and container.itemSamplePicks == 0
+        and not next(container.items or {}) and not next(container.locations or {}) then
+        self.db.containers[key] = nil
+    elseif LatestMayBeDeleted(container, entry) then
+        complete = false
+    end
+    return true, complete
+end
+
+function Addon:DeleteRecent(selected)
+    local recent, kept, deleted, incomplete = self.db.recent, {}, 0, 0
+    for index = 1, #recent do
+        local entry = self:GetRecent(index)
+        local removed, complete = false, false
+        if selected[entry] then
+            local items = RecordedItems(entry)
+            if entry.containerID or entry.worldObjectID or entry.outcome == "Lockbox opened" then
+                removed, complete = RemoveContainer(self, entry, items)
+            elseif entry.outcome == "Picked" or entry.outcome == nil then
+                removed, complete = RemovePick(self, entry, items)
+            else
+                removed = true
+            end
+            if removed then
+                deleted = deleted + 1
+                if complete ~= true then incomplete = incomplete + 1 end
+                if ns.Stats then ns.Stats:RemoveRecent(entry) end
+            else
+                self:Print("unable to delete record:", complete)
+            end
+        end
+        if not removed then kept[#kept + 1] = entry end
+    end
+    self.db.recent, self.db.recentStart = kept, 1
+    self.recentIndexSource, self.recentIndex = nil, nil
+    if deleted > 0 then
+        ns.LocationMarksGeneration = (ns.LocationMarksGeneration or 0) + 1
+        self:SendMessage(Events.History.RecordsDeleted)
+    end
+    return deleted, incomplete
 end
 
 function Addon:ResolvePrice(itemID)

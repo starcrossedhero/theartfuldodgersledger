@@ -289,6 +289,7 @@ function LedgerRows.GetRows(view)
             local mark = entry.npc and entry.diff ~= nil and db.npcs[Addon.NpcKey(entry.npc, entry.diff)]
             rows[#rows + 1] = {
                 historyIndex = index,
+                historyEntry = entry,
                 attributionEntry = type(entry.sources) == "table" and #entry.sources > 0 and entry or nil,
                 time = entry.t or 0,
                 name = entry.name or (entry.npc and tostring(entry.npc)) or "?",

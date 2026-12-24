@@ -569,6 +569,7 @@ end
 function Map:Init()
     Addon:RegisterMessage(ns.Events.Loot.PickRecorded, self, "Refresh")
     Addon:RegisterMessage(ns.Events.Loot.ContainerRecorded, self, "Refresh")
+    Addon:RegisterMessage(ns.Events.History.RecordsDeleted, self, "Refresh")
     Addon:RegisterMessage(ns.Events.History.Reset, self, "OnHistoryReset")
 
     self:Attach()

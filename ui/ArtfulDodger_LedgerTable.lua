@@ -371,6 +371,7 @@ end
 
 local function ClearRowReferences(row)
     row.location = nil
+    row.historyEntry, row.historyIndex = nil, nil
     row.expand.lootKey = nil
     row.expand.contentLabel = nil
     if GameTooltip:IsOwned(row.difficultyIndicator) then GameTooltip:Hide() end
@@ -464,7 +465,7 @@ local function ShowAttributionDialog(parent, entry)
         dialog.buttons = {}
         dialog.anonymous = LedgerTable.CreateButton(dialog)
         dialog.anonymous:SetSize(180, 24)
-        dialog.anonymous:SetPoint("BOTTOM", -95, 17)
+        dialog.anonymous:SetPoint("BOTTOM", 95, 17)
         dialog.anonymous:SetText("Keep anonymous")
         LedgerTable.SetButtonSelected(dialog.anonymous, false)
         dialog.anonymous:SetScript("OnClick", function(self)
@@ -475,7 +476,7 @@ local function ShowAttributionDialog(parent, entry)
         end)
         dialog.confirm = LedgerTable.CreateButton(dialog)
         dialog.confirm:SetSize(180, 24)
-        dialog.confirm:SetPoint("BOTTOM", 95, 17)
+        dialog.confirm:SetPoint("BOTTOM", -95, 17)
         dialog.confirm:SetText("Confirm")
         dialog.confirm:SetDisabledFontObject("GameFontDisableSmall")
         LedgerTable.SetButtonSelected(dialog.confirm, false)
@@ -547,6 +548,35 @@ local function CreateRow(frame)
     row.hover:SetAllPoints(row)
     row.hover:SetColorTexture(0.58, 0.49, 0.28, 0.18)
     row:SetScript("OnClick", function(self)
+        if self.historyEntry then
+            local selection = frame.historySelection
+            local rows = frame.tableRender and frame.tableRender.rows
+            local additive = IsControlKeyDown() or IsMetaKeyDown()
+            local anchorIndex
+            if IsShiftKeyDown() and rows then
+                for index, data in ipairs(rows) do
+                    if data.historyEntry == frame.historyAnchor then anchorIndex = index; break end
+                end
+            end
+            if anchorIndex then
+                if not additive then
+                    selection = {}
+                    frame.historySelection = selection
+                end
+                local first, last = math.min(anchorIndex, self.historyIndex), math.max(anchorIndex, self.historyIndex)
+                for index = first, last do selection[rows[index].historyEntry] = true end
+            elseif additive then
+                selection[self.historyEntry] = not selection[self.historyEntry] or nil
+                frame.historyAnchor = self.historyEntry
+            else
+                frame.historySelection = { [self.historyEntry] = true }
+                frame.historyAnchor = self.historyEntry
+            end
+            ns.UI:UpdateTakeActions()
+            if frame.tableRender then frame.tableRender.renderedFirst = nil end
+            LedgerTable.RefreshVisible(frame)
+            return
+        end
         if self.mapID and self.mapID > 0 then
             ns.Map:OpenLocation(self.mapID, self.subzone, self.positionX, self.positionY, self.location)
         end
@@ -661,7 +691,13 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
         row.positionX = activeView == "locations" and data.positionX or nil
         row.positionY = activeView == "locations" and data.positionY or nil
         row.location = activeView == "locations" and data.lootKey or nil
-        row.bg:SetColorTexture(0.25, 0.20, 0.13, rowIndex % 2 == 0 and 0.24 or 0.08)
+        row.historyEntry = activeView == "history" and data.historyEntry or nil
+        row.historyIndex = row.historyEntry and rowIndex or nil
+        if row.historyEntry and frame.historySelection[row.historyEntry] then
+            row.bg:SetColorTexture(0.46, 0.33, 0.14, 0.55)
+        else
+            row.bg:SetColorTexture(0.25, 0.20, 0.13, rowIndex % 2 == 0 and 0.24 or 0.08)
+        end
         row:Show()
         row.expand.lootKey = nil
         row.expand:Hide()
@@ -970,6 +1006,8 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
     end
     if #rows == 0 then frame.empty:Show() else frame.empty:Hide() end
 
+    frame.baseTableSummary = frame.tableSummary:GetText()
+    ns.UI:UpdateTakeActions()
     local render = { rows = rows, columns = columns, widths = widths, lootColumn = lootColumn, view = activeView }
     SetRender(frame, render)
     frame.scroll:UpdateScrollChildRect()
