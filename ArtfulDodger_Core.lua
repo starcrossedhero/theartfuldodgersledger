@@ -571,6 +571,21 @@ function Addon:GetContainerGroups()
 end
 
 --========== recording ==========
+local function RecordItemLocation(row, item, rec)
+    local mapID = ReadableNum(rec.mapID) and rec.mapID or 0
+    local zone = Readable(rec.zone) and rec.zone or ""
+    local subzone = Readable(rec.subzone) and rec.subzone or ""
+    if mapID == 0 and zone == "" and subzone == "" then return end
+    row.itemLocations = row.itemLocations or {}
+    local byMap = row.itemLocations[item.id] or {}
+    row.itemLocations[item.id] = byMap
+    local byZone = byMap[mapID] or {}
+    byMap[mapID] = byZone
+    local subzones = byZone[zone] or {}
+    byZone[zone] = subzones
+    subzones[subzone] = true
+end
+
 function Addon:RecordPick(rec)
     local t = self.db.totals
     t.picks  = t.picks + 1
@@ -610,19 +625,7 @@ function Addon:RecordPick(rec)
         row.copper = row.copper + (rec.copper or 0)
         self:TouchMark(row)
         AddItemSample(row, rec.items, function(item, _, firstInSample)
-            if not firstInSample then return end
-            local mapID = ReadableNum(rec.mapID) and rec.mapID or 0
-            local zone = Readable(rec.zone) and rec.zone or ""
-            local subzone = Readable(rec.subzone) and rec.subzone or ""
-            if mapID == 0 and zone == "" and subzone == "" then return end
-            row.itemLocations = row.itemLocations or {}
-            local byMap = row.itemLocations[item.id] or {}
-            row.itemLocations[item.id] = byMap
-            local byZone = byMap[mapID] or {}
-            byMap[mapID] = byZone
-            local subzones = byZone[zone] or {}
-            byZone[zone] = subzones
-            subzones[subzone] = true
+            if firstInSample then RecordItemLocation(row, item, rec) end
         end)
     end
 
@@ -788,6 +791,45 @@ function Addon:SetPickAttribution(entry, sourceIndex, automatic)
     ns.LocationMarksGeneration = (ns.LocationMarksGeneration or 0) + 1
     self:SendMessage(Events.Loot.AttributionChanged, entry)
     return true
+end
+
+local function CompletePickAttribution(self, entry)
+    entry.sources, entry.sourcesIncomplete = nil, nil
+    entry.attributionSource, entry.attributionAutomatic = nil, nil
+    ns.LocationMarksGeneration = (ns.LocationMarksGeneration or 0) + 1
+    self:SendMessage(Events.Loot.AttributionChanged, entry)
+    return true
+end
+
+function Addon:ConfirmPickAttribution(entry, sourceIndex)
+    local ok, err = self:SetPickAttribution(entry, sourceIndex)
+    if not ok then return false, err end
+    if not sourceIndex then return CompletePickAttribution(self, entry) end
+
+    local source = entry.sources[sourceIndex]
+    local row = self.db.npcs[NpcKey(source.npc, entry.diff)]
+    local timestamp = entry.t or 0
+    if not row or not row.manualTimes or not row.manualTimes[timestamp]
+        or (row.manualPicks or 0) <= 0 then
+        return false, "The selected loot attribution cannot be finalized."
+    end
+
+    ChangeManualSource(row, entry, source, -1)
+    row.picks = row.picks + 1
+    row.copper = row.copper + source.copper
+    row.pickpocketable, row.pocketless = true, false
+    row.manualCreated = nil
+    row.last = math.max(row.last or 0, timestamp)
+    if row.manualTimes then row.manualBaseLast = math.max(row.manualBaseLast or 0, timestamp) end
+    if row.manualPicks == 0 then
+        row.manualPicks, row.manualClassifications, row.manualItemLocations = nil, nil, nil
+    end
+    self:UpdateMarkClassification(row, entry.classification)
+    AddItemSample(row, source.items, function(item, _, firstInSample)
+        if firstInSample then RecordItemLocation(row, item, entry) end
+    end)
+
+    return CompletePickAttribution(self, entry)
 end
 
 function Addon:ResolvePrice(itemID)

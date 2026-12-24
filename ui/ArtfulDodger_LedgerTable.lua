@@ -464,17 +464,32 @@ local function ShowAttributionDialog(parent, entry)
         dialog.buttons = {}
         dialog.anonymous = LedgerTable.CreateButton(dialog)
         dialog.anonymous:SetSize(180, 24)
-        dialog.anonymous:SetPoint("BOTTOM", 0, 17)
+        dialog.anonymous:SetPoint("BOTTOM", -95, 17)
         dialog.anonymous:SetText("Keep anonymous")
+        LedgerTable.SetButtonSelected(dialog.anonymous, false)
         dialog.anonymous:SetScript("OnClick", function(self)
-            local ok, err = Addon:SetPickAttribution(self:GetParent().entry, nil)
+            local ok, err = Addon:ConfirmPickAttribution(self:GetParent().entry, nil)
             if not ok then Addon:Print(err); return end
             self:GetParent():Hide()
+            ns.UI:RefreshIfShown()
+        end)
+        dialog.confirm = LedgerTable.CreateButton(dialog)
+        dialog.confirm:SetSize(180, 24)
+        dialog.confirm:SetPoint("BOTTOM", 95, 17)
+        dialog.confirm:SetText("Confirm")
+        dialog.confirm:SetDisabledFontObject("GameFontDisableSmall")
+        LedgerTable.SetButtonSelected(dialog.confirm, false)
+        dialog.confirm:SetScript("OnClick", function(self)
+            local window = self:GetParent()
+            local ok, err = Addon:ConfirmPickAttribution(window.entry, window.selectedSource)
+            if not ok then Addon:Print(err); return end
+            window:Hide()
             ns.UI:RefreshIfShown()
         end)
     end
     local dialog = attributionDialog
     dialog.entry = entry
+    dialog.selectedSource = entry.attributionSource
     local message = "Select a source only if its loot came from the picked target."
     if entry.sourcesIncomplete then
         message = "Some source details are unavailable. This job cannot be safely attributed."
@@ -488,6 +503,7 @@ local function ShowAttributionDialog(parent, entry)
     end
     dialog.message:SetText(message)
     dialog.anonymous:SetText(entry.attributionSource and "Clear attribution" or "Keep anonymous")
+    dialog.confirm:SetEnabled(dialog.selectedSource ~= nil and not entry.sourcesIncomplete)
     for index, source in ipairs(entry.sources) do
         local button = dialog.buttons[index]
         if not button then
@@ -497,10 +513,12 @@ local function ShowAttributionDialog(parent, entry)
             button:SetPoint("TOPLEFT", 0, -(index - 1) * 28)
             button:SetPoint("TOPRIGHT", 0, -(index - 1) * 28)
             button:SetScript("OnClick", function(self)
-                local ok, err = Addon:SetPickAttribution(attributionDialog.entry, self.sourceIndex)
-                if not ok then Addon:Print(err); return end
-                attributionDialog:Hide()
-                ns.UI:RefreshIfShown()
+                local window = attributionDialog
+                window.selectedSource = self.sourceIndex
+                window.confirm:SetEnabled(true)
+                for _, sourceButton in ipairs(window.buttons) do
+                    LedgerTable.SetButtonSelected(sourceButton, sourceButton.sourceIndex == self.sourceIndex)
+                end
             end)
         end
         local count = 0
@@ -510,7 +528,7 @@ local function ShowAttributionDialog(parent, entry)
         button:SetText(("%s (#%d, %s) - %s, %d items"):format(
             name, source.npc, source.guid:sub(-8), ns.CoinsText(source.copper), count))
         button:SetEnabled(not entry.sourcesIncomplete)
-        LedgerTable.SetButtonSelected(button, entry.attributionSource == index)
+        LedgerTable.SetButtonSelected(button, dialog.selectedSource == index)
         button:Show()
     end
     for index = #entry.sources + 1, #dialog.buttons do dialog.buttons[index]:Hide() end
