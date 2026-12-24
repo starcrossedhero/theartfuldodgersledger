@@ -60,6 +60,7 @@ function Addon:TraceLootEvent(event, ...)
         if ReadableNum(spellID) and spellID ~= ClientCompatibility.pickpocketSpellID
             and spellID ~= ClientCompatibility.pickLockSpellID then return end
     elseif event ~= "UNIT_LOOT" and event ~= "LOOT_READY" and event ~= "LOOT_OPENED"
+        and event ~= "LOOT_SLOT_CLEARED"
         and event ~= "LOOT_CLOSED" and event ~= "UI_ERROR_MESSAGE" then
         return
     end
@@ -120,6 +121,8 @@ function Addon:TraceLootEvent(event, ...)
                 parts[#parts + 1] = "slot" .. slot .. "Sources=" .. table.concat(sourceDetails, ",")
             end
         end
+    elseif event == "LOOT_SLOT_CLEARED" then
+        parts[#parts + 1] = "slot=" .. TraceValue((...))
     elseif event == "UI_ERROR_MESSAGE" then
         local errType, message = ...
         parts[#parts + 1] = "errorType=" .. TraceValue(errType)
@@ -158,7 +161,7 @@ end
 local function ExpireAttempt(self, field, rec, timeout)
     timeout = timeout or ATTEMPT_TIMEOUT
     C_Timer.After(timeout + 0.1, function()
-        if self[field] == rec and not RecentAttempt(rec, timeout) then
+        if self[field] == rec and not rec.lootSlots and not RecentAttempt(rec, timeout) then
             if field == "pendingWorldLock" then
                 TraceLootDecision("Pick Lock tracking expired",
                     "target=" .. TraceValue(rec.name), "castGUID=" .. TraceValue(rec.castGUID),
@@ -463,13 +466,13 @@ function Addon:UNIT_LOOT(guid, hasLoot)
     end
 end
 
-local function ReadLootWindow(includeSources)
+local function ReadLootWindow(includeSources, onlySlot)
     local rec = { copper = 0, items = {} }
     local byGUID
     if includeSources then
         rec.sources, byGUID = {}, {}
     end
-    for slot = 1, (GetNumLootItems() or 0) do
+    for slot = onlySlot or 1, onlySlot or (GetNumLootItems() or 0) do
         local texture, name, quantity, _, quality, _, _, _, _, isCoin = GetLootSlotInfo(slot)
         local moneyType = (Enum and Enum.LootSlotType and Enum.LootSlotType.Money) or 2
         if type(GetLootSlotType) == "function" and GetLootSlotType(slot) == moneyType then
@@ -671,9 +674,20 @@ local function RecordPendingPick(self, rec, event)
     end
 end
 
+local function CapturePickLoot(rec, includeSources, slotCount)
+    rec.lootSlots = {}
+    for slot = 1, slotCount do
+        rec.lootSlots[slot] = ReadLootWindow(includeSources, slot)
+    end
+    if includeSources then
+        rec.sources, rec.sourceByGUID = {}, {}
+    end
+end
+
 local function HandlePickLoot(self, event)
     local rec = self.pending
     if not rec then return end
+    if rec.lootSlots then return end
     if not RecentAttempt(rec, ATTEMPT_TIMEOUT) then
         TraceLootDecision(event .. " ignored: pending pick expired")
         ClearAttempt(self)
@@ -714,11 +728,10 @@ local function HandlePickLoot(self, event)
                 "dead=" .. TraceValue(dead), "unitLootMatch=" .. tostring(unitLootMatches))
         end
         if sourceMatches == true and dead == false and unitLootMatches then
-            local loot = ReadLootWindow()
             rec.guid, rec.npc, rec.name = candidate.guid, NpcID(candidate.guid), candidate.name
             rec.classification = candidate.classification
-            rec.copper, rec.items = loot.copper, loot.items
-            RecordPendingPick(self, rec, event)
+            CapturePickLoot(rec, false, slotCount)
+            TraceLootDecision(event .. ": pick loot captured; awaiting cleared slots")
             return
         end
         if sourceMatches == false or dead == true or not unitLootMatches then
@@ -743,14 +756,9 @@ local function HandlePickLoot(self, event)
                 end
             end
         end
-        local loot = ReadLootWindow(true)
         rec.guid, rec.npc, rec.name = nil, nil, nil
-        rec.copper, rec.items = loot.copper, loot.items
-        rec.sources, rec.sourcesIncomplete = loot.sources, loot.sourcesIncomplete
-        TraceLootDecision("loot source suggestions", "sources=" .. #loot.sources,
-            "incomplete=" .. tostring(loot.sourcesIncomplete == true))
-        TraceLootDecision(event .. ": recording with restricted identity")
-        RecordPendingPick(self, rec, event)
+        CapturePickLoot(rec, true, slotCount)
+        TraceLootDecision(event .. ": restricted pick loot captured; awaiting cleared slots")
         return
     end
     TraceLootDecision(event .. " ignored: identity or live source is ambiguous")
@@ -776,6 +784,37 @@ function Addon:LOOT_OPENED(autoLoot, isFromItem)
     HandlePickLoot(self, "LOOT_OPENED")
 end
 
+function Addon:LOOT_SLOT_CLEARED(slot)
+    local rec = self.pending
+    if not rec or not rec.lootSlots or not ReadableNum(slot) then return end
+    local loot = rec.lootSlots[slot]
+    if not loot then
+        TraceLootDecision("LOOT_SLOT_CLEARED ignored: slot not captured", "slot=" .. TraceValue(slot))
+        return
+    end
+    rec.lootSlots[slot] = nil
+    rec.looted = true
+    rec.copper = rec.copper + loot.copper
+    for _, item in ipairs(loot.items) do
+        rec.items[#rec.items + 1] = item
+    end
+    if loot.sources then
+        if loot.sourcesIncomplete then rec.sourcesIncomplete = true end
+        for _, source in ipairs(loot.sources) do
+            local combined = rec.sourceByGUID[source.guid]
+            if not combined then
+                combined = { guid = source.guid, npc = source.npc, copper = 0, items = {} }
+                rec.sourceByGUID[source.guid] = combined
+                rec.sources[#rec.sources + 1] = combined
+            end
+            combined.copper = combined.copper + source.copper
+            for _, item in ipairs(source.items) do
+                combined.items[#combined.items + 1] = item
+            end
+        end
+    end
+end
+
 function Addon:LOOT_CLOSED()
     if self.pendingWorldLock and not self.pendingWorldLock.loot then
         TraceLootDecision("LOOT_CLOSED: pending world lock cleared without captured loot",
@@ -784,7 +823,9 @@ function Addon:LOOT_CLOSED()
             "succeeded=" .. tostring(self.pendingWorldLock.succeeded))
         self.pendingWorldLock = nil
     end
-    if self.pending then
+    if self.pending and self.pending.looted then
+        RecordPendingPick(self, self.pending, "LOOT_CLOSED")
+    elseif self.pending then
         TraceLootDecision("LOOT_CLOSED: unresolved pick discarded")
         ClearAttempt(self)
     end

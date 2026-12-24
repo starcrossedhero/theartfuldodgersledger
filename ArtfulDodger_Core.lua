@@ -361,6 +361,7 @@ function Addon:Enable()
     self:RegisterUnitEvent("UNIT_SPELLCAST_INTERRUPTED", "player")
     self:RegisterEvent("LOOT_READY")
     self:RegisterEvent("LOOT_OPENED")
+    self:RegisterEvent("LOOT_SLOT_CLEARED")
     self:RegisterEvent("LOOT_CLOSED")
     self:RegisterEvent("UI_ERROR_MESSAGE")
     self:RegisterEvent("PLAYER_ENTERING_WORLD")
@@ -368,6 +369,7 @@ function Addon:Enable()
     self:RegisterEvent("UNIT_LOOT")
 
     if not self.registered.LOOT_READY then self:Print("fast-loot tracking unavailable: LOOT_READY registration failed") end
+    if not self.registered.LOOT_SLOT_CLEARED then self:Print("pickpocket loot tracking unavailable: LOOT_SLOT_CLEARED registration failed") end
     if not self.registered.LOOT_CLOSED then self:Print("pickpocket cleanup unavailable: LOOT_CLOSED registration failed") end
     self:Debug(self.version, "build " .. tostring(ClientCompatibility.buildNumber),
         "interface " .. tostring(ClientCompatibility.interfaceVersion),
