@@ -284,7 +284,7 @@ function LedgerRows.GetRows(view)
                 historyIndex = index,
                 time = entry.t or 0,
                 name = entry.name or (entry.npc and tostring(entry.npc)) or "?",
-                classification = mark and mark.classification,
+                classification = entry.classification or (mark and mark.classification),
                 diff = entry.diff,
                 isMark = not entry.containerID and not entry.worldObjectID and entry.outcome ~= "Lockbox opened",
                 zone = entry.zone or "",
@@ -296,11 +296,12 @@ function LedgerRows.GetRows(view)
         end
     elseif view == "creatures" then
         for _, entry in pairs(db.npcs or {}) do
-            if not entry.pocketless then
+            local name = ns.ResolveNPCName(entry.npc, entry.name)
+            if entry.npc and name ~= "Anonymous Citizen" and not entry.pocketless then
                 local quantity, lootCount = ItemQuantity(entry.items)
                 rows[#rows + 1] = {
                     lootKey = entry,
-                    name = ns.ResolveNPCName(entry.npc, entry.name),
+                    name = name,
                     classification = entry.classification,
                     diff = entry.diff or 0,
                     isMark = true,

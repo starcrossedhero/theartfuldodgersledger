@@ -232,7 +232,7 @@ local function SnapshotUnit(unit)
     local ok, guid = pcall(UnitGUID, unit)
     if not ok then
         Addon:Debug("unit identity unavailable:", unit, TraceValue(guid))
-        return { unit = unit }
+        return { unit = unit, present = true }
     end
     local restricted = IsSecretValue(guid)
     local check = C_Secrets and C_Secrets.ShouldUnitIdentityBeSecret
@@ -246,7 +246,8 @@ local function SnapshotUnit(unit)
     end
     local readableGUID = Readable(guid) and NpcID(guid) and guid or nil
     local classification
-    if readableGUID and type(UnitClassification) == "function" then
+    local present = IsSecretValue(guid) or guid ~= nil or UnitBool(UnitExists, unit) == true
+    if present and type(UnitClassification) == "function" then
         local classified, value = pcall(UnitClassification, unit)
         if not classified then
             Addon:Debug("unit classification unavailable:", unit, TraceValue(value))
@@ -256,6 +257,7 @@ local function SnapshotUnit(unit)
     end
     return {
         unit = unit,
+        present = present,
         guid = readableGUID,
         name = UnitNameIfReadable(unit),
         classification = classification,
@@ -266,9 +268,18 @@ end
 
 local function CaptureCandidates(targetName)
     local candidates, restricted, restrictedDead = {}, false, false
+    local classification, classificationAmbiguous
     for _, unit in ipairs({ "target", "mouseover" }) do
         local candidate = SnapshotUnit(unit)
         local nameMatches = not targetName or candidate.name == targetName
+        -- A secret cast target cannot distinguish conflicting unit snapshots.
+        if candidate.present and (nameMatches or not candidate.name) then
+            if not candidate.classification or (classification and classification ~= candidate.classification) then
+                classificationAmbiguous = true
+            else
+                classification = candidate.classification
+            end
+        end
         if candidate.restricted and (nameMatches or not candidate.name) then
             restricted = true
             if candidate.dead == true then restrictedDead = true end
@@ -281,7 +292,7 @@ local function CaptureCandidates(targetName)
             if not duplicate then candidates[#candidates + 1] = candidate end
         end
     end
-    return candidates, restricted, restrictedDead
+    return candidates, restricted, restrictedDead, not classificationAmbiguous and classification or nil
 end
 
 local function CastGUIDMatches(expected, actual)
@@ -314,10 +325,11 @@ function Addon:UNIT_SPELLCAST_SENT(unit, target, castGUID, spellID)
     self.pendingWorldLock = nil
     ClearAttempt(self)
     local targetName = Readable(target) and target ~= "" and target or nil
-    local candidates, restricted, restrictedDead = CaptureCandidates(targetName)
+    local candidates, restricted, restrictedDead, classification = CaptureCandidates(targetName)
     local rec = {
         at = GetTime(), castGUID = Readable(castGUID) and castGUID or nil,
         candidates = candidates, restricted = restricted, restrictedDead = restrictedDead, diff = Difficulty(),
+        classification = classification,
     }
     if targetName and #candidates == 1 and not restricted then
         local candidate = candidates[1]
@@ -365,7 +377,7 @@ function Addon:UNIT_SPELLCAST_SUCCEEDED(unit, castGUID, spellID)
     self.db.totals.casts = self.db.totals.casts + 1
 
     local sent = self.sentCast
-    local candidates, restricted, restrictedDead
+    local candidates, restricted, restrictedDead, classification
     if RecentAttempt(sent, ATTEMPT_TIMEOUT) and Readable(sent.castGUID)
         and Readable(castGUID) and sent.castGUID ~= castGUID then
         TraceLootDecision("pickpocket success ignored: cast GUID mismatch")
@@ -378,15 +390,17 @@ function Addon:UNIT_SPELLCAST_SUCCEEDED(unit, castGUID, spellID)
         return
     end
     if RecentAttempt(sent, ATTEMPT_TIMEOUT) and CastGUIDMatches(sent.castGUID, castGUID) then
-        candidates, restricted, restrictedDead = sent.candidates, sent.restricted, sent.restrictedDead
+        candidates, restricted, restrictedDead, classification =
+            sent.candidates, sent.restricted, sent.restrictedDead, sent.classification
     else
-        candidates, restricted, restrictedDead = CaptureCandidates(nil)
+        candidates, restricted, restrictedDead, classification = CaptureCandidates(nil)
     end
     ClearAttempt(self)
     local mapID, zone, subzone, mapX, mapY = PlayerLocation()
     local rec = {
         castGUID = Readable(castGUID) and castGUID or nil,
         candidates = candidates, restricted = restricted, restrictedDead = restrictedDead, diff = Difficulty(),
+        classification = classification,
         mapID = mapID, zone = zone, subzone = subzone,
         mapX = mapX, mapY = mapY,
         at = GetTime(), copper = 0, items = {},
@@ -615,7 +629,7 @@ local function RecordPendingPick(self, rec, event)
     if self.db.settings.debug then
         TraceLootDecision("pick recorded from " .. event, "guid=" .. TraceValue(rec.guid),
             "npc=" .. TraceValue(rec.npc), "copper=" .. TraceValue(rec.copper),
-            "items=" .. #rec.items)
+            "items=" .. #rec.items, "classification=" .. TraceValue(rec.classification))
     end
 end
 

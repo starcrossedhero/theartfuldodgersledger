@@ -608,6 +608,7 @@ function Addon:RecordPick(rec)
     self:RecordRecent({
         t = time(), name = ns.ResolveNPCName(rec.npc, name, row and row.name),
         npc = rec.npc, diff = rec.diff,
+        classification = not rec.npc and rec.classification or nil,
         mapID = rec.mapID, zone = rec.zone, subzone = rec.subzone,
         mapX = rec.mapX, mapY = rec.mapY,
         copper = rec.copper or 0, items = itemCount, outcome = "Picked",
