@@ -459,8 +459,8 @@ local function RecordLocationPosition(location, rec)
     end
 end
 
-function Addon:RecordContainerLoot(fallbackItemID, worldContainer)
-    local rec = worldContainer or self:ReadContainerLoot(fallbackItemID)
+function Addon:RecordContainerLoot(fallbackItemID, worldContainer, inventoryContainer)
+    local rec = worldContainer or inventoryContainer or self:ReadContainerLoot(fallbackItemID)
     if not rec then return end
 
     local itemName, itemLink = rec.name, rec.link

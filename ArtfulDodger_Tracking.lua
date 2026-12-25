@@ -67,6 +67,7 @@ function Addon:TraceLootEvent(event, ...)
 
     local pending = Addon.pending
     local worldLock = Addon.pendingWorldLock
+    local container = Addon.pendingContainerOpen
     local timestamp = ("t=%.3f"):format(GetTime())
     local parts = {
         timestamp, event,
@@ -81,6 +82,9 @@ function Addon:TraceLootEvent(event, ...)
         "worldLockCastGUID=" .. TraceValue(worldLock and worldLock.castGUID),
         "worldLockLootCaptured=" .. tostring(worldLock and worldLock.loot ~= nil),
         "worldLockObjectID=" .. TraceValue(worldLock and worldLock.loot and worldLock.loot.id),
+        "containerItemID=" .. TraceValue(container and container.itemID),
+        "containerAge=" .. (container and ("%.3f"):format(GetTime() - container.at) or "nil"),
+        "containerRecorded=" .. tostring(Addon.activeContainerLoot == true),
     }
     local castDetails
     if isCastSent then
@@ -180,11 +184,13 @@ function Addon:PLAYER_ENTERING_WORLD()
     self:ResetSpawnStates()
     ClearAttempt(self)
     self.pendingWorldLock = nil
+    self.pendingContainerOpen, self.activeContainerLoot = nil, nil
 end
 
 function Addon:ZONE_CHANGED_NEW_AREA()
     ClearAttempt(self)
     self.pendingWorldLock = nil
+    self.pendingContainerOpen, self.activeContainerLoot = nil, nil
 end
 
 local function LocationText(fn)
@@ -764,20 +770,39 @@ local function HandlePickLoot(self, event)
     TraceLootDecision(event .. " ignored: identity or live source is ambiguous")
 end
 
+local function HandleInventoryContainerLoot(self, event, allowEmpty)
+    if self.activeContainerLoot then return true end
+    local count = GetNumLootItems()
+    if not allowEmpty and (not ReadableNum(count) or count <= 0) then return false end
+    local pending = self.pendingContainerOpen
+    local pendingItemID = RecentAttempt(pending, 5) and pending.itemID or nil
+    local rec = self:ReadContainerLoot(pendingItemID)
+    if not rec then return false end
+
+    self.pendingContainerOpen, self.pendingWorldLock = nil, nil
+    ClearAttempt(self)
+    self:RecordContainerLoot(nil, nil, rec)
+    self.activeContainerLoot = true
+    TraceLootDecision(event .. ": inventory container recorded", "itemID=" .. TraceValue(rec.id))
+    return true
+end
+
 function Addon:LOOT_READY()
     if HandleWorldLockLoot(self, "LOOT_READY") then return end
+    if HandleInventoryContainerLoot(self, "LOOT_READY", false) then return end
     HandlePickLoot(self, "LOOT_READY")
 end
 
 function Addon:LOOT_OPENED(autoLoot, isFromItem)
+    if self.activeContainerLoot then return end
     if not isFromItem and HandleWorldLockLoot(self, "LOOT_OPENED") then return end
+    if HandleInventoryContainerLoot(self, "LOOT_OPENED", true) then return end
     local pending = self.pendingContainerOpen
-    local pendingItemID = pending and GetTime() - pending.at <= 5 and pending.itemID
+    local pendingItemID = RecentAttempt(pending, 5) and pending.itemID or nil
     self.pendingContainerOpen = nil
     if isFromItem or pendingItemID then
         self.pendingWorldLock = nil
-        TraceLootDecision("LOOT_OPENED: container; pending pick cleared")
-        self:RecordContainerLoot(pendingItemID)
+        TraceLootDecision("LOOT_OPENED: container could not be identified; pending pick cleared")
         ClearAttempt(self)
         return
     end
@@ -816,6 +841,7 @@ function Addon:LOOT_SLOT_CLEARED(slot)
 end
 
 function Addon:LOOT_CLOSED()
+    self.activeContainerLoot = nil
     if self.pendingWorldLock and not self.pendingWorldLock.loot then
         TraceLootDecision("LOOT_CLOSED: pending world lock cleared without captured loot",
             "target=" .. TraceValue(self.pendingWorldLock.name),
