@@ -14,6 +14,7 @@ ArtfulDodger_Containers.lua
 data\ArtfulDodger_MarkCensus.lua
 ArtfulDodger_Core.lua
 ArtfulDodger_Database.lua
+ArtfulDodger_History.lua
 ArtfulDodger_Tracking.lua
 ArtfulDodger_Tooltips.lua
 ArtfulDodger_Stats.lua

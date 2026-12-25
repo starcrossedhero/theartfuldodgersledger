@@ -408,6 +408,7 @@ function Addon:UNIT_SPELLCAST_SUCCEEDED(unit, castGUID, spellID)
     local mapID, zone, subzone, mapX, mapY = PlayerLocation()
     local rec = {
         castGUID = Readable(castGUID) and castGUID or nil,
+        castCounted = true, castGeneration = self.historyGeneration or 0,
         candidates = candidates, restricted = restricted, restrictedDead = restrictedDead, diff = Difficulty(),
         classification = classification,
         mapID = mapID, zone = zone, subzone = subzone,
@@ -918,30 +919,38 @@ function Addon:UI_ERROR_MESSAGE(errType, message)
     TraceLootDecision("UI_ERROR_MESSAGE:", reason, "; attempt cleared")
 
     if reason == "TARGET_NO_POCKETS" then
-        if npc then
-            local row = self:Row(npc, rec.diff)
-            if not rec.restricted then self:UpdateMarkClassification(row, candidate.classification) end
-            if row and not ns.KnownPickpocketable(row) then
-                if not row.pocketless then
-                    row.pocketless = true
-                    self:TouchMark(row)
-                    self.db.totals.pocketless = self.db.totals.pocketless + 1
-                end
-                self:SetSpawnState(g, "pocketless", npc, rec.diff)
-            end
-        end
         local mapID, zone, subzone = rec.mapID, rec.zone, rec.subzone
         if not mapID and not zone and not subzone then
             mapID, zone, subzone = PlayerLocation()
         end
-        local row = npc and self.db.npcs[NpcKey(npc, rec.diff)]
-        local name = ns.ResolveNPCName(npc, candidate and candidate.name, row and row.name)
         local entry = {
-            t = time(), name = name, npc = npc,
-            diff = rec.diff,
+            t = time(), npc = npc, diff = rec.diff,
+            classification = candidate and candidate.classification,
             mapID = mapID, zone = zone, subzone = subzone,
-            copper = 0, items = 0, outcome = "No pockets",
+            copper = 0, items = 0, outcome = "No pockets", reversible = true,
+            attemptCounted = rec.castCounted and rec.castGeneration == (self.historyGeneration or 0) or nil,
         }
+        if npc then
+            local existing = self.db.npcs[NpcKey(npc, rec.diff)]
+            local row = self:Row(npc, rec.diff)
+            self:PrepareHistoryMark(row, not existing)
+            entry.reversibleObservation = true
+            entry.pocketlessEvidence = true
+            if not rec.restricted then self:UpdateMarkClassification(row, candidate.classification, nil, entry) end
+            if row and not ns.KnownPickpocketable(row) then
+                entry.pocketlessObserved = true
+                if not row.pocketless then
+                    row.pocketless = true
+                    row.last = entry.t
+                    if row.manualTimes then row.manualBaseLast = row.last end
+                    self.db.totals.pocketless = self.db.totals.pocketless + 1
+                    entry.pocketlessCounted, entry.pocketlessTouch = true, true
+                end
+                self:SetSpawnState(g, "pocketless", npc, rec.diff, entry)
+            end
+        end
+        local row = npc and self.db.npcs[NpcKey(npc, rec.diff)]
+        entry.name = ns.ResolveNPCName(npc, candidate and candidate.name, row and row.name)
         self:RecordRecent(entry)
         self:SendMessage(Events.History.AttemptRecorded, entry)
     end

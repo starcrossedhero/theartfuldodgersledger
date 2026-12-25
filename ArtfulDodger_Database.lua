@@ -4,11 +4,14 @@ if not Addon then return end
 
 local ClientCompatibility = ns.ClientCompatibility
 
-local DB_VERSION = 4
+local DB_VERSION = 5
 local MIN_DB_VERSION = 4
 local RECENT_LIMIT = 10000
 
-local MIGRATIONS = {}
+local MIGRATIONS = {
+    -- Existing aggregates already include every legacy record.
+    [5] = function() end,
+}
 
 local function MigrateDatabase(db)
     if db.version > DB_VERSION then
@@ -77,6 +80,8 @@ function Addon:RecordRecent(entry)
     else
         local expired = recent[db.recentStart]
         if expired.attributionSource then self:FinalizePickAttribution(expired) end
+        self:FoldHistory(expired)
+        self:FoldSpawnHistory(expired)
         if self.recentIndexSource == recent then self.recentIndex[expired] = nil end
         recent[db.recentStart] = entry
         db.recentStart = db.recentStart % RECENT_LIMIT + 1

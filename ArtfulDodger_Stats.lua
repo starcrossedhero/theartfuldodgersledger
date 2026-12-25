@@ -25,6 +25,8 @@ end
 
 function Stats:ResetHistory()
     local db = Addon.db
+    Addon.historyGeneration = (Addon.historyGeneration or 0) + 1
+    Addon:RetainSpawnStates()
     db.totals = { casts = 0, picks = 0, already = 0, pocketless = 0, copper = 0 }
     db.npcs, db.recent = {}, {}
     db.recentStart = 1
@@ -33,6 +35,8 @@ function Stats:ResetHistory()
     db.items = {}
     db.containers = {}
     db.itemSamplePicks = 0
+    db.historySequence = nil
+    db.historyItemsUncertain = nil
     self:ResetSession()
 end
 
