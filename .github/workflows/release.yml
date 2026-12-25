@@ -53,3 +53,4 @@ jobs:
         uses: ncipollo/release-action@v1
         with:
           artifacts: 'dist/TheArtfulDodgersLedger.zip'
+          prerelease: ${{ contains(github.ref, 'alpha') || contains(github.ref, 'beta') }}
