@@ -11,8 +11,9 @@ if not Addon then return end
 local Badges = {}
 ns.Badges = Badges
 
-local TEXT  = { robbed = ns.Voice.emptied }
-local COLOR = { robbed = { 0.60, 0.60, 0.60 } }
+local PickpocketStates = ns.PickpocketStates
+local TEXT  = { [PickpocketStates.Robbed] = ns.Voice.emptied }
+local COLOR = { [PickpocketStates.Robbed] = { 0.60, 0.60, 0.60 } }
 
 -- nameplate frames are recycled; cache one fontstring per parent frame
 local attached = setmetatable({}, { __mode = "k" })
@@ -53,7 +54,7 @@ local function Hide(parent)
 end
 
 local function Apply(fs, state)
-    if state == "likely" then
+    if state == PickpocketStates.Likely then
         if fs then fs:Hide() end
         return
     end
@@ -180,7 +181,7 @@ local function SetBadge(parent, anchorParent, unit, enabledKey, positionKey, siz
     local state, remaining, duration, confirmed = GetState(unit)
     local border = borders[parent]
     if border then border:Hide() end
-    if state == "likely" then
+    if state == PickpocketStates.Likely then
         local fs = attached[parent]
         if fs then fs:Hide() end
         local cooldown = cooldowns[parent]
@@ -190,7 +191,7 @@ local function SetBadge(parent, anchorParent, unit, enabledKey, positionKey, siz
         if not confirmed then BorderFor(parent, icon):Show() end
         return
     end
-    if state == "cooldown" then
+    if state == PickpocketStates.Cooldown then
         local fs = attached[parent]
         if fs then fs:Hide() end
         local icon = IconFor(parent, anchor, point, relativePoint, x, y, settings[sizeKey])
@@ -204,7 +205,7 @@ local function SetBadge(parent, anchorParent, unit, enabledKey, positionKey, siz
     if cooldown then cooldown:Hide() end
     local icon = icons[parent]
     if icon then icon:Hide() end
-    if state == "robbed" then
+    if state == PickpocketStates.Robbed then
         Apply(BadgeFor(parent, anchor, point, relativePoint, x, y), state)
     else
         local fs = attached[parent]

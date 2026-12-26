@@ -4,13 +4,41 @@ if not Addon then return end
 
 local ClientCompatibility = ns.ClientCompatibility
 
-local DB_VERSION = 5
+local DB_VERSION = 7
 local MIN_DB_VERSION = 4
 local RECENT_LIMIT = 10000
 
 local MIGRATIONS = {
     -- Existing aggregates already include every legacy record.
     [5] = function() end,
+    [6] = function(db)
+        for _, entry in ipairs(db.recent or {}) do
+            if type(entry) == "table"
+                and (entry.containerID or entry.worldObjectID or entry.outcome == "Lockbox opened") then
+                entry.outcome = "Cracked"
+            end
+        end
+    end,
+    [7] = function(db)
+        for _, entry in ipairs(db.recent or {}) do
+            if type(entry) == "table" then
+                if entry.recordType == ns.HistoryRecordTypes.Lockbox
+                    or entry.containerID or entry.worldObjectID
+                    or entry.outcome == "Lockbox opened" or entry.outcome == "Cracked"
+                    or entry.outcome == ns.HistoryOutcomes.LockboxOpened then
+                    entry.recordType = ns.HistoryRecordTypes.Lockbox
+                    entry.outcome = ns.HistoryOutcomes.LockboxOpened
+                else
+                    entry.recordType = ns.HistoryRecordTypes.Mark
+                    if entry.outcome == "Picked" or entry.outcome == nil then
+                        entry.outcome = ns.HistoryOutcomes.Picked
+                    elseif entry.outcome == "No pockets" then
+                        entry.outcome = ns.HistoryOutcomes.NoPockets
+                    end
+                end
+            end
+        end
+    end,
 }
 
 local function MigrateDatabase(db)

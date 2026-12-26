@@ -17,6 +17,22 @@ Addon.version = (getAddOnMetadata and getAddOnMetadata(addonName, "Version")) or
 if Addon.version:match("^@project%-version@$") then Addon.version = "development" end
 Addon.prefix = Addon.isDev and "|cffff9900ADL DEV|r " or "|cff69ccf0ADL|r "
 
+ns.HistoryRecordTypes = { Mark = "mark", Lockbox = "lockbox" }
+ns.HistoryOutcomes = { Picked = "picked", NoPockets = "no_pockets", LockboxOpened = "lockbox_opened" }
+ns.PickpocketStates = { Robbed = "robbed", Pocketless = "pocketless", Cooldown = "cooldown", Likely = "likely" }
+
+local PickpocketStates = ns.PickpocketStates
+local WORLD_CONTAINER_KEY_PREFIX = "GameObject:"
+
+function ns.ContainerKey(id, world)
+    if not id then return nil end
+    return world and (WORLD_CONTAINER_KEY_PREFIX .. id) or id
+end
+
+function ns.IsWorldContainerKey(key)
+    return type(key) == "string" and key:match("^" .. WORLD_CONTAINER_KEY_PREFIX .. "%d+$") ~= nil
+end
+
 function Addon:Print(...)
     local p = {}
     for i = 1, select("#", ...) do p[i] = tostring((select(i, ...))) end
@@ -346,7 +362,7 @@ function Addon:GetSpawnState(guid)
     if s and s.state then return s.state end
     local npc = NpcID(guid)
     local row = npc and self.db.npcs[NpcKey(npc, Difficulty())]
-    if row and row.pocketless then return "pocketless" end
+    if row and row.pocketless then return PickpocketStates.Pocketless end
 end
 
 local function UnitBool(fn, ...)
@@ -391,15 +407,15 @@ function Addon:GetPickpocketState(unit, guid)
     if not npc then return nil end
 
     local state = self:GetSpawnState(guid)
-    if state == "robbed" then
+    if state == PickpocketStates.Robbed then
         local spawn = FindSpawn(guid)
-        if not (spawn and ReadableNum(spawn.pickedAt)) then return "robbed" end
+        if not (spawn and ReadableNum(spawn.pickedAt)) then return PickpocketStates.Robbed end
         local duration = self:GetPocketRefreshSeconds(spawn.npc, spawn.diff, spawn.mapID)
         local remaining = duration - (GetTime() - spawn.pickedAt)
-        if remaining > 0 then return "cooldown", remaining, duration end
+        if remaining > 0 then return PickpocketStates.Cooldown, remaining, duration end
     end
-    if state == "pocketless" or not self:HasPockets(npc, Difficulty()) then
-        return IsPickpocketCandidate(unit) and "pocketless" or nil
+    if state == PickpocketStates.Pocketless or not self:HasPockets(npc, Difficulty()) then
+        return IsPickpocketCandidate(unit) and PickpocketStates.Pocketless or nil
     end
     local row = self.db.npcs[NpcKey(npc, Difficulty())]
     local knownPickpocketable = ns.KnownPickpocketable(row)
@@ -411,7 +427,7 @@ function Addon:GetPickpocketState(unit, guid)
             and not self.db.settings.allCreatureTypes and not IsPickpocketCandidate(unit)) then
         return nil
     end
-    return "likely", nil, nil, knownPickpocketable == true
+    return PickpocketStates.Likely, nil, nil, knownPickpocketable == true
 end
 
 --========== event plumbing ==========
@@ -574,7 +590,7 @@ function Addon:RecordContainerLoot(fallbackItemID, worldContainer, inventoryCont
     end
     rec.name, rec.link = itemName, itemLink
 
-    local key = worldContainer and ("GameObject:" .. rec.id) or rec.id
+    local key = ns.ContainerKey(rec.id, worldContainer)
     local container = self.db.containers[key]
     if not container then
         container = {
@@ -601,9 +617,10 @@ function Addon:RecordContainerLoot(fallbackItemID, worldContainer, inventoryCont
         AddItemSample(location, rec.items)
     end
     rec.itemsCount = itemCount
-    rec.outcome = "Lockbox opened"
+    rec.outcome = ns.HistoryOutcomes.LockboxOpened
     local recent = {
         t = rec.t, name = rec.name or container.name or ("Lockbox " .. rec.id),
+        recordType = ns.HistoryRecordTypes.Lockbox,
         copper = rec.copper, items = itemCount, outcome = rec.outcome,
         itemDetails = CompactItemDetails(rec.items), reversible = true,
     }
@@ -641,7 +658,7 @@ function Addon:GetContainerGroups()
     local groups, worldByName = {}, {}
     for key, entry in pairs(self.db.containers or {}) do
         if type(entry) == "table" then
-            local isWorld = type(key) == "string" and key:match("^GameObject:%d+$")
+            local isWorld = ns.IsWorldContainerKey(key)
             local name = entry.name
             if isWorld and type(name) == "string" and name ~= "" then
                 local group = worldByName[name]
@@ -713,11 +730,12 @@ function Addon:RecordPick(rec)
     rec.t = time()
     local recent = {
         t = rec.t, npc = rec.npc, diff = rec.diff, classification = rec.classification,
+        recordType = ns.HistoryRecordTypes.Mark,
         sources = not rec.npc and rec.sources or nil,
         sourcesIncomplete = not rec.npc and rec.sourcesIncomplete or nil,
         mapID = rec.mapID, zone = rec.zone, subzone = rec.subzone,
         mapX = rec.mapX, mapY = rec.mapY,
-        copper = rec.copper or 0, outcome = "Picked", reversible = true,
+        copper = rec.copper or 0, outcome = ns.HistoryOutcomes.Picked, reversible = true,
         attemptCounted = rec.castCounted and rec.castGeneration == (self.historyGeneration or 0) or nil,
     }
     local t = self.db.totals
@@ -768,7 +786,7 @@ function Addon:RecordPick(rec)
         end)
     end
 
-    SetSpawn(rec.guid, "robbed", rec.npc, rec.diff)
+    SetSpawn(rec.guid, PickpocketStates.Robbed, rec.npc, rec.diff)
     local spawn = FindSpawn(rec.guid)
     if spawn then
         spawn.pickedAt, spawn.mapID = GetTime(), rec.mapID
@@ -1145,7 +1163,7 @@ local function RemovePick(self, entry, items)
 end
 
 local function RemoveContainer(self, entry, items)
-    local key = entry.worldObjectID and ("GameObject:" .. entry.worldObjectID) or entry.containerID
+    local key = ns.ContainerKey(entry.worldObjectID or entry.containerID, entry.worldObjectID)
     local container = key and self.db.containers[key]
     local complete = SubtractTake(container, "openings", entry, items)
     if entry.worldObjectID and (entry.mapID or entry.zone or entry.subzone) then
@@ -1181,9 +1199,9 @@ function Addon:DeleteRecent(selected)
             local items = RecordedItems(entry)
             local uncertain = self:DirtyHistory(entry, dirty, items)
             if entry.npc then marks[NpcKey(entry.npc, entry.diff)] = true end
-            if entry.containerID or entry.worldObjectID or entry.outcome == "Lockbox opened" then
+            if entry.recordType == ns.HistoryRecordTypes.Lockbox then
                 removed, complete = RemoveContainer(self, entry, items)
-            elseif entry.outcome == "Picked" or entry.outcome == nil then
+            elseif entry.outcome == ns.HistoryOutcomes.Picked then
                 removed, complete = RemovePick(self, entry, items)
             else
                 removed, complete = true, entry.reversible == true

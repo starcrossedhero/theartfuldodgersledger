@@ -4,6 +4,7 @@ if not Addon then return end
 
 local ClientCompatibility = ns.ClientCompatibility
 local Events = ns.Events
+local PickpocketStates = ns.PickpocketStates
 local IsSecretValue = ns.IsSecretValue
 local Readable = ns.Readable
 local ReadableNum = ns.ReadableNum
@@ -235,6 +236,56 @@ local function PlayerLocation()
         end
     end
     return mapID, zone, subzone, mapX, mapY
+end
+
+local function DiagnosticValue(value)
+    if IsSecretValue(value) then return "<secret>" end
+    if type(value) == "string" then return ("%q"):format(value) end
+    return TraceValue(value)
+end
+
+function Addon:GetLocationDiagnostics()
+    local mapID, zone, subzone, mapX, mapY = PlayerLocation()
+    local areaID = "unavailable"
+    local getAreaID = rawget(_G, "GetAreaID")
+    if type(getAreaID) == "function" then
+        local ok, value = pcall(getAreaID)
+        areaID = ok and DiagnosticValue(value) or "<error:" .. DiagnosticValue(value) .. ">"
+    end
+
+    local mapName, parentMapID, mapType = "unavailable", "unavailable", "unavailable"
+    local getMapInfo = C_Map and C_Map.GetMapInfo
+    local getMapInfoAtPosition = C_Map and C_Map.GetMapInfoAtPosition
+    if mapID and type(getMapInfo) == "function" then
+        local ok, info = pcall(getMapInfo, mapID)
+        if ok and type(info) == "table" then
+            mapName = info.name or "unavailable"
+            parentMapID = info.parentMapID or "unavailable"
+            mapType = info.mapType or "unavailable"
+        elseif not ok then
+            mapName = "<error:" .. DiagnosticValue(info) .. ">"
+        end
+    end
+
+    local function MapInfoAtPosition(ignoreZoneMapPositionData)
+        if not mapID or not mapX or not mapY or type(getMapInfoAtPosition) ~= "function" then
+            return "unavailable"
+        end
+        local ok, info = pcall(getMapInfoAtPosition, mapID, mapX, mapY, ignoreZoneMapPositionData)
+        if not ok then return "<error:" .. DiagnosticValue(info) .. ">" end
+        if type(info) ~= "table" then return DiagnosticValue(info) end
+        return ("id=%s,name=%s,parent=%s,type=%s"):format(
+            DiagnosticValue(info.mapID), DiagnosticValue(info.name),
+            DiagnosticValue(info.parentMapID), DiagnosticValue(info.mapType))
+    end
+
+    return ("mapID=%s areaID=%s mapName=%s parentMapID=%s mapType=%s mapPosition=%s,%s "
+        .. "mapAtPosition={%s} mapAtPositionIgnoringZoneData={%s} zone=%s subzone=%s"):format(
+        DiagnosticValue(mapID), areaID, DiagnosticValue(mapName),
+        DiagnosticValue(parentMapID), DiagnosticValue(mapType),
+        DiagnosticValue(mapX), DiagnosticValue(mapY),
+        MapInfoAtPosition(false), MapInfoAtPosition(true),
+        DiagnosticValue(zone), DiagnosticValue(subzone))
 end
 
 local function SnapshotUnit(unit)
@@ -904,7 +955,7 @@ function Addon:UI_ERROR_MESSAGE(errType, message)
 
     if already then
         TraceLootDecision("UI_ERROR_MESSAGE: already picked; attempt cleared")
-        if g then self:SetSpawnState(g, "robbed", npc, rec.diff) end
+        if g then self:SetSpawnState(g, PickpocketStates.Robbed, npc, rec.diff) end
         local row = self:Row(npc, rec.diff)
         if row then
             if not rec.restricted then self:UpdateMarkClassification(row, candidate.classification) end
@@ -927,7 +978,8 @@ function Addon:UI_ERROR_MESSAGE(errType, message)
             t = time(), npc = npc, diff = rec.diff,
             classification = candidate and candidate.classification,
             mapID = mapID, zone = zone, subzone = subzone,
-            copper = 0, items = 0, outcome = "No pockets", reversible = true,
+            recordType = ns.HistoryRecordTypes.Mark,
+            copper = 0, items = 0, outcome = ns.HistoryOutcomes.NoPockets, reversible = true,
             attemptCounted = rec.castCounted and rec.castGeneration == (self.historyGeneration or 0) or nil,
         }
         if npc then
@@ -946,7 +998,7 @@ function Addon:UI_ERROR_MESSAGE(errType, message)
                     self.db.totals.pocketless = self.db.totals.pocketless + 1
                     entry.pocketlessCounted, entry.pocketlessTouch = true, true
                 end
-                self:SetSpawnState(g, "pocketless", npc, rec.diff, entry)
+                self:SetSpawnState(g, PickpocketStates.Pocketless, npc, rec.diff, entry)
             end
         end
         local row = npc and self.db.npcs[NpcKey(npc, rec.diff)]

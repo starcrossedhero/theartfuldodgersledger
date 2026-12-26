@@ -129,6 +129,12 @@ local function UpdatePaperTexture(f)
     end
 end
 
+local HISTORY_OUTCOME_LABELS = {
+    [ns.HistoryOutcomes.Picked] = "Picked",
+    [ns.HistoryOutcomes.NoPockets] = "No pockets",
+    [ns.HistoryOutcomes.LockboxOpened] = "Cracked",
+}
+
 local COLUMNS = {
     history = {
                 { key = "time", label = "Time", width = 90, ascending = false,
@@ -136,7 +142,8 @@ local COLUMNS = {
                 { key = "name", label = "Mark", width = 160 },
                 { key = "zone", label = "Haunt", width = 130 },
                 { key = "subzone", label = "Spot", width = 165 },
-                { key = "outcome", label = "Outcome", width = 90 },
+                { key = "outcome", label = "Outcome", width = 90,
+                    format = function(v) return HISTORY_OUTCOME_LABELS[v] or tostring(v or "") end },
                 { key = "items", label = "Items", width = 60, ascending = false },
                 { key = "copper", label = "Gains", width = 120, ascending = false,
           format = function(v) return ns.Coins(v or 0) end },

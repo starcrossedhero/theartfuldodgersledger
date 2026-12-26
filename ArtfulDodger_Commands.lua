@@ -187,6 +187,7 @@ function Commands:Record(token, inspect, tooltip, data)
     end
     P(string.format("#%d  %s  %s", count, date("%H:%M:%S"), Safe(token)))
     if inspect then
+        P("  playerLocation = " .. Addon:GetLocationDiagnostics())
         F("gameTooltip", function() return tooltip == GameTooltip end)
         F("dataType", function() return type(data) end)
         F("dataGuid", function() return type(data) == "table" and data.guid end)

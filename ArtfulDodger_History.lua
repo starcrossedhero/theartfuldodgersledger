@@ -5,6 +5,8 @@ if not Addon then return end
 local Readable = ns.Readable
 local ReadableNum = ns.ReadableNum
 local NpcKey = Addon.NpcKey
+local HistoryRecordTypes = ns.HistoryRecordTypes
+local HistoryOutcomes = ns.HistoryOutcomes
 
 -- Aggregates retain lifetime totals; these baselines contain only non-additive
 -- details from legacy and expired records, not another copy of those totals.
@@ -143,7 +145,7 @@ local function MarkRow(db, entry)
 end
 
 local function ContainerRow(db, entry)
-    local key = entry.worldObjectID and ("GameObject:" .. entry.worldObjectID) or entry.containerID
+    local key = ns.ContainerKey(entry.worldObjectID or entry.containerID, entry.worldObjectID)
     return key and db.containers[key]
 end
 
@@ -156,13 +158,13 @@ end
 function Addon:FoldHistory(entry)
     if not entry.reversible then return end
     local db, timestamp = self.db, entry.t or 0
-    if entry.containerID or entry.worldObjectID then
+    if entry.recordType == HistoryRecordTypes.Lockbox then
         local container = ContainerRow(db, entry)
         FoldLast(container, timestamp)
         if entry.worldObjectID then FoldLast(container and Location(container.locations, entry), timestamp) end
         return
     end
-    if entry.outcome == "No pockets" and entry.reversibleObservation then
+    if entry.outcome == HistoryOutcomes.NoPockets and entry.reversibleObservation then
         local row = MarkRow(db, entry)
         local base = row and row.historyMarkBase
         if entry.pocketlessTouch then FoldLast(row, timestamp) end
@@ -175,7 +177,7 @@ function Addon:FoldHistory(entry)
         end
         return
     end
-    if entry.outcome ~= "Picked" then return end
+    if entry.outcome ~= HistoryOutcomes.Picked then return end
     FoldLast(Location(db.locations, entry), timestamp)
     EachItem(entry.itemDetails, function(itemID) FoldLast(db.items[itemID], timestamp) end)
     if not entry.reversibleMark then return end
@@ -202,7 +204,7 @@ end
 
 function Addon:DirtyHistory(entry, dirty, items)
     local db = self.db
-    local uncertain = entry.reversible and entry.outcome == "Picked"
+    local uncertain = entry.reversible and entry.outcome == HistoryOutcomes.Picked
         and db.historyItemsUncertain and (entry.items or 0) > 0
     local function Add(row)
         if row then
@@ -214,18 +216,18 @@ function Addon:DirtyHistory(entry, dirty, items)
             end
         end
     end
-    if entry.containerID or entry.worldObjectID then
+    if entry.recordType == HistoryRecordTypes.Lockbox then
         local container = ContainerRow(db, entry)
         Add(container)
         if entry.worldObjectID then Add(container and Location(container.locations, entry)) end
-    elseif entry.outcome == "Picked" or entry.outcome == nil then
+    elseif entry.outcome == HistoryOutcomes.Picked then
         Add(Location(db.locations, entry))
         EachItem(items, function(itemID) Add(db.items[itemID]) end)
         if entry.reversibleMark or not entry.reversible then Add(MarkRow(db, entry)) end
-    elseif entry.reversibleObservation or entry.outcome == "No pockets" then
+    elseif entry.reversibleObservation or entry.outcome == HistoryOutcomes.NoPockets then
         Add(MarkRow(db, entry))
     end
-    if not entry.reversible and (entry.outcome == "Picked" or entry.outcome == nil)
+    if not entry.reversible and entry.outcome == HistoryOutcomes.Picked
         and not items and (entry.items or 0) > 0 then
         db.historyItemsUncertain = true
     end
@@ -259,11 +261,11 @@ function Addon:RebuildHistory(dirty, entries)
     for _, entry in ipairs(entries) do
         if entry.reversible then
             local timestamp = entry.t or 0
-            if entry.containerID or entry.worldObjectID then
+            if entry.recordType == HistoryRecordTypes.Lockbox then
                 local container = ContainerRow(self.db, entry)
                 Include(container, timestamp)
                 if entry.worldObjectID then Include(container and Location(container.locations, entry), timestamp) end
-            elseif entry.outcome == "Picked" then
+            elseif entry.outcome == HistoryOutcomes.Picked then
                 Include(Location(self.db.locations, entry), timestamp)
                 EachItem(entry.itemDetails, function(itemID) Include(self.db.items[itemID], timestamp) end)
                 if entry.reversibleMark then

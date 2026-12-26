@@ -3,6 +3,7 @@ local Addon = ns.Addon
 if not Addon then return end
 
 local Readable = ns.Readable
+local PickpocketStates = ns.PickpocketStates
 
 local TIP_ROBBED  = "Robbed"
 local TIP_YES     = "Known Mark"
@@ -58,19 +59,19 @@ local function OnUnitTooltip(tooltip, data)
         if not ok then state = nil end
 
         local pocketStatus
-        if state == "cooldown" then
+        if state == PickpocketStates.Cooldown then
             if unit and ns.UnitBool(UnitIsDeadOrGhost, unit) == true then
                 pocketStatus = TIP_ROBBED
             else
                 pocketStatus = TIP_REFRESH:format(FormatRemaining(remaining))
             end
-        elseif state == "robbed" then
+        elseif state == PickpocketStates.Robbed then
             pocketStatus = TIP_ROBBED
-        elseif state == "pocketless" then
+        elseif state == PickpocketStates.Pocketless then
             pocketStatus = TIP_NO
         elseif knownTarget or (type(row) == "table" and ns.KnownPickpocketable(row)) then
             pocketStatus = TIP_YES
-        elseif state == "likely" then
+        elseif state == PickpocketStates.Likely then
             pocketStatus = TIP_LIKELY
         end
 
