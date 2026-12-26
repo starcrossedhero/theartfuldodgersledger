@@ -12,8 +12,8 @@ local countText
 local tooltip
 local current
 local boxes = {}
-local unlockedKey
-local unlockedItemID
+local unlockedBox
+local pendingPick
 
 local function ItemIsLocked(bagID, slotID)
     tooltip:ClearLines()
@@ -73,29 +73,34 @@ end
 
 local function FindBoxes()
     local found = {}
+    local unlockedBoxFound = false
     local firstBag = Enum and Enum.BagIndex and Enum.BagIndex.Backpack or BACKPACK_CONTAINER or 0
     local lastBag = NUM_TOTAL_EQUIPPED_BAG_SLOTS or 4
     for bagID = firstBag, lastBag do
         for slotID = 1, C_Container.GetContainerNumSlots(bagID) do
             local itemID = C_Container.GetContainerItemID(bagID, slotID)
             if itemID and ns.ContainerItemIDs[itemID] then
-                local key = ("%d:%d"):format(bagID, slotID)
                 local info = C_Container.GetContainerItemInfo(bagID, slotID)
+                local itemGUID = C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(bagID, slotID))
                 local locked = ItemIsLocked(bagID, slotID)
-                if key == unlockedKey and itemID == unlockedItemID then
+                if unlockedBox and ns.Readable(itemGUID) and itemGUID == unlockedBox.guid
+                    and info and info.stackCount == unlockedBox.stackCount then
                     locked = false
+                    unlockedBoxFound = true
                 end
                 found[#found + 1] = {
-                    key = key,
                     bagID = bagID,
                     slotID = slotID,
                     itemID = itemID,
+                    guid = ns.Readable(itemGUID) and itemGUID or nil,
+                    stackCount = info and info.stackCount,
                     icon = info and info.iconFileID,
                     locked = locked,
                 }
             end
         end
     end
+    if not unlockedBoxFound then unlockedBox = nil end
     return found
 end
 
@@ -144,11 +149,14 @@ end
 
 local function HandleEvent(event, unit, _, spellID)
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
-        if unit == "player" and spellID == PICK_LOCK_SPELL_ID and current then
-            unlockedKey = current.key
-            unlockedItemID = current.itemID
-            current.locked = false
+        if unit == "player" and spellID == PICK_LOCK_SPELL_ID and pendingPick then
+            unlockedBox = pendingPick
+            pendingPick = nil
             Opener:Refresh()
+        end
+    elseif event == "UNIT_SPELLCAST_FAILED" or event == "UNIT_SPELLCAST_INTERRUPTED" then
+        if unit == "player" and spellID == PICK_LOCK_SPELL_ID then
+            pendingPick = nil
         end
     elseif event == "PLAYER_REGEN_DISABLED" then
         button:Hide()
@@ -172,8 +180,21 @@ function Opener:Init()
     button:SetMovable(true)
     button:SetClampedToScreen(true)
 
-    button:SetScript("PreClick", function()
-        if not current or current.locked then return end
+    button:SetScript("PreClick", function(_, mouseButton)
+        if mouseButton ~= "LeftButton" or not current then return end
+        if current.locked then
+            pendingPick = nil
+            if not current.guid or not current.stackCount then
+                Addon:Debug("opener could not identify the lockbox; relying on its tooltip")
+                return
+            end
+            local pick = { guid = current.guid, stackCount = current.stackCount }
+            pendingPick = pick
+            C_Timer.After(15, function()
+                if pendingPick == pick then pendingPick = nil end
+            end)
+            return
+        end
         local pending = { itemID = current.itemID, at = GetTime() }
         Addon.pendingContainerOpen = pending
         C_Timer.After(5, function()
@@ -216,7 +237,7 @@ function Opener:Init()
     for _, event in ipairs({
         "BAG_UPDATE_DELAYED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
         "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "UNIT_SPELLCAST_SUCCEEDED",
-        "LOOT_CLOSED",
+        "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED", "LOOT_CLOSED",
     }) do
         events:RegisterEvent(event)
     end
