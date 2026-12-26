@@ -8,6 +8,7 @@ ns.Map = Map
 local PIN_TEMPLATE = Addon.isDev and "ArtfulDodgerDevMapPinTemplate" or "ArtfulDodgerMapPinTemplate"
 local provider
 local refreshPending = false
+local refreshAfterCombat = false
 local refreshGeneration = 0
 local mapShowHooked = false
 local locationZoomGeneration = 0
@@ -331,12 +332,18 @@ end
 
 function ProviderMixin:RefreshAllData()
     self:RemoveAllData()
+    refreshAfterCombat = false
     local mapCanvas = self:GetMap()
     if not mapCanvas or not mapCanvas:IsShown() then return end
     if not (Addon.db and Addon.db.settings and Addon.db.settings.worldMap) then return end
 
     local targetMapID = mapCanvas:GetMapID()
     if not targetMapID then return end
+    -- AcquirePin updates protected mouse passthrough settings on current clients.
+    if InCombatLockdown() then
+        refreshAfterCombat = true
+        return
+    end
     local mapInfoCache, aggregates, worldAggregates = {}, {}, {}
     for mapKey, zones in pairs(Addon.db.locations or {}) do
         local sourceMapID = tonumber(mapKey)
@@ -453,6 +460,7 @@ function Map:Attach()
         WorldMapFrame:HookScript("OnHide", function()
             selectedLocation = nil
             locationZoomGeneration = locationZoomGeneration + 1
+            refreshAfterCombat = false
             provider:RemoveAllData()
         end)
         mapShowHooked = true
@@ -575,8 +583,12 @@ function Map:Init()
     self:Attach()
     local events = CreateFrame("Frame")
     events:RegisterEvent("ADDON_LOADED")
-    events:SetScript("OnEvent", function(_, _, loadedAddon)
-        if loadedAddon == "Blizzard_WorldMap" or loadedAddon == "Blizzard_MapCanvas" then
+    events:RegisterEvent("PLAYER_REGEN_ENABLED")
+    events:SetScript("OnEvent", function(_, event, loadedAddon)
+        if event == "PLAYER_REGEN_ENABLED" and refreshAfterCombat then
+            self:RefreshNow()
+        elseif event == "ADDON_LOADED"
+            and (loadedAddon == "Blizzard_WorldMap" or loadedAddon == "Blizzard_MapCanvas") then
             self:Attach()
         end
     end)
