@@ -287,6 +287,7 @@ function LedgerRows.GetRows(view)
         for index = 1, #db.recent do
             local entry = Addon:GetRecent(index)
             local mark = entry.npc and entry.diff ~= nil and db.npcs[Addon.NpcKey(entry.npc, entry.diff)]
+            local isLockbox = entry.containerID or entry.worldObjectID or entry.outcome == "Lockbox opened"
             rows[#rows + 1] = {
                 historyIndex = index,
                 historyEntry = entry,
@@ -295,10 +296,10 @@ function LedgerRows.GetRows(view)
                 name = entry.name or (entry.npc and tostring(entry.npc)) or "?",
                 classification = entry.classification or ns.MarkClassification(mark),
                 diff = entry.diff,
-                isMark = not entry.containerID and not entry.worldObjectID and entry.outcome ~= "Lockbox opened",
+                isMark = not isLockbox,
                 zone = entry.zone or "",
                 subzone = entry.subzone or "",
-                outcome = entry.outcome or "Picked",
+                outcome = isLockbox and "Cracked" or entry.outcome or "Picked",
                 items = entry.items or 0,
                 copper = entry.copper or 0,
             }
