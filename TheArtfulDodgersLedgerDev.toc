@@ -13,6 +13,7 @@ ArtfulDodger_DevGuard.lua
 ArtfulDodger_Containers.lua
 data\ArtfulDodger_MarkCensus.lua
 ArtfulDodger_Core.lua
+ArtfulDodger_ItemData.lua
 ArtfulDodger_Database.lua
 ArtfulDodger_History.lua
 ArtfulDodger_Tracking.lua

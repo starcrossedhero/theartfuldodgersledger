@@ -47,6 +47,7 @@ read_globals = {
     "GetTime",
     "GetZoneText",
     "InCombatLockdown",
+    "ITEM_QUALITY_COLORS",
     "IsInInstance",
     "IsControlKeyDown",
     "IsMetaKeyDown",

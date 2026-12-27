@@ -5,31 +5,6 @@ if not Addon then return end
 local LedgerRows = {}
 ns.LedgerRows = LedgerRows
 
-local pendingItems = {}
-
-local function ItemQuality(itemID)
-    local getItemInfo = ns.ClientCompatibility.getItemInfo
-    if type(getItemInfo) ~= "function" then return nil end
-    local _, _, quality = getItemInfo(itemID)
-    if type(quality) == "number" then return quality end
-
-    if not pendingItems[itemID] and Item and Item.CreateFromItemID then
-        local item = Item:CreateFromItemID(itemID)
-        if item then
-            pendingItems[itemID] = true
-            item:ContinueOnItemLoad(function()
-                local _, _, loadedQuality = getItemInfo(itemID)
-                if type(loadedQuality) == "number" then
-                    pendingItems[itemID] = nil
-                    if ns.UI then ns.UI:QueueRefreshIfShown() end
-                else
-                    Addon:Debug("item quality unavailable for " .. itemID)
-                end
-            end)
-        end
-    end
-end
-
 local function ItemQuantity(counts)
     local total, distinct = 0, 0
     for id, count in pairs(counts or {}) do
@@ -40,43 +15,6 @@ local function ItemQuantity(counts)
         end
     end
     return total, distinct
-end
-
-local function ItemSummary(counts, names, links, qualities, icons, pickCounts, samplePicks, approximate)
-    local items = {}
-    for id, count in pairs(counts or {}) do
-        local itemID, quantity = tonumber(id) or id, tonumber(count)
-        if type(itemID) == "number" and quantity and quantity > 0 then
-            local link = links and (links[itemID] or links[tostring(itemID)])
-            local name = names and (names[itemID] or names[tostring(itemID)])
-            if not name and type(link) == "string" then name = link:match("%[(.-)%]") end
-            local hits = tonumber(pickCounts and (pickCounts[itemID] or pickCounts[tostring(itemID)])) or 0
-            items[#items + 1] = {
-                name = name or tostring(id),
-                id = itemID,
-                link = link,
-                quality = (qualities and (qualities[itemID] or qualities[tostring(itemID)]))
-                    or ItemQuality(itemID),
-                icon = icons and (icons[itemID] or icons[tostring(itemID)]),
-                count = quantity,
-                hits = hits,
-                samplePicks = samplePicks or 0,
-                averageQuantity = hits > 0 and quantity / hits or nil,
-                dropRate = samplePicks and samplePicks > 0
-                    and (hits / samplePicks * 100) or nil,
-                dropRateApproximate = approximate,
-            }
-        end
-    end
-    table.sort(items, function(a, b)
-        local aq, bq = a.quality or -1, b.quality or -1
-        if aq ~= bq then return aq > bq end
-        local ar, br = a.dropRate or -1, b.dropRate or -1
-        if ar ~= br then return ar > br end
-        if a.name ~= b.name then return a.name < b.name end
-        return a.id < b.id
-    end)
-    return items
 end
 
 function LedgerRows.GetLocationSummary(location)
@@ -403,7 +341,7 @@ function LedgerRows.GetLoot(row)
     if not row.loot then
         local entry = row.lootKey
         if entry then
-            row.loot = ItemSummary(entry.items, entry.itemNames, entry.itemLinks, entry.itemQualities,
+            row.loot = ns.ItemData.GetSummary(entry.items, entry.itemNames, entry.itemLinks, entry.itemQualities,
                 entry.itemIcons, entry.itemPicks, entry.itemSamplePicks or 0, entry.itemRatesApproximate)
         else
             row.loot = { { id = row.id, name = row.name, link = row.link, count = row.count } }

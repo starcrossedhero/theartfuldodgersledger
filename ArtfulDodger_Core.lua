@@ -48,6 +48,7 @@ end
 local Events = {
     UI      = { Toggle = "ADL_UI_TOGGLE" },
     Session = { Reset  = "ADL_SESSION_RESET" },
+    Item    = { QualityLoaded = "ADL_ITEM_QUALITY_LOADED" },
     History = {
         Reset = "ADL_HISTORY_RESET",
         AttemptRecorded = "ADL_HISTORY_ATTEMPT_RECORDED",

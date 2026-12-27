@@ -84,29 +84,10 @@ local function OnUnitTooltip(tooltip, data)
     if type(row) ~= "table" then return end
 
     local picks = tonumber(row.picks) or 0
-    local samplePicks = tonumber(row.itemSamplePicks) or 0
     local drops = {}
-    if db.settings.tooltipItems and samplePicks > 0 and type(row.items) == "table" then
-        for itemKey, quantity in pairs(row.items) do
-            if (tonumber(quantity) or 0) > 0 then
-                local itemID = tonumber(itemKey) or itemKey
-                local hits = tonumber(row.itemPicks and (row.itemPicks[itemID] or row.itemPicks[itemKey])) or 0
-                if hits > 0 then
-                    local link = row.itemLinks and (row.itemLinks[itemID] or row.itemLinks[itemKey])
-                    local name = row.itemNames and (row.itemNames[itemID] or row.itemNames[itemKey])
-                    if not name and type(link) == "string" then name = link:match("%[(.-)%]") end
-                    drops[#drops + 1] = {
-                        name = name or tostring(itemID),
-                        rate = hits / samplePicks * 100,
-                    }
-                end
-            end
-        end
+    if db.settings.tooltipItems then
+        drops = ns.ItemData.GetTooltipItems(row)
     end
-    table.sort(drops, function(a, b)
-        if a.rate == b.rate then return a.name < b.name end
-        return a.rate > b.rate
-    end)
 
     local showAverage = db.settings.tooltipCopper and picks > 0
     local showItems = #drops > 0
@@ -121,13 +102,19 @@ local function OnUnitTooltip(tooltip, data)
     if showItems then
         tooltip:AddLine(indent .. TIP_ITEMS .. ":", 0.9, 0.82, 0.45)
         for _, drop in ipairs(drops) do
-            local rate = ("%.1f%%%s"):format(drop.rate,
+            local rate = ("%.1f%%%s"):format(drop.dropRate,
                 row.itemRatesApproximate and " (estimated)" or "")
+            local color = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[drop.quality or -1]
+            local r, g, b = 0.9, 0.9, 0.9
+            if color then r, g, b = color.r, color.g, color.b end
             if type(tooltip.AddDoubleLine) == "function" then
                 tooltip:AddDoubleLine(indent .. "  " .. drop.name, rate,
-                    0.9, 0.9, 0.9, 0.7, 0.85, 0.7)
+                    r, g, b, 0.9, 0.9, 0.9)
             else
-                tooltip:AddLine(indent .. "  " .. drop.name .. " - " .. rate, 0.9, 0.9, 0.9)
+                local name = ("|cff%02x%02x%02x%s|r"):format(
+                    math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5),
+                    math.floor(b * 255 + 0.5), drop.name)
+                tooltip:AddLine(indent .. "  " .. name .. " - " .. rate, 0.9, 0.9, 0.9)
             end
         end
     end

@@ -1,0 +1,128 @@
+local _, ns = ...
+local Addon = ns.Addon
+if not Addon then return end
+
+local ItemData = {}
+ns.ItemData = ItemData
+
+local pendingItems = {}
+
+local function ItemQuality(itemID)
+    local getItemInfo = ns.ClientCompatibility.getItemInfo
+    if type(getItemInfo) ~= "function" then return nil end
+    local _, _, quality = getItemInfo(itemID)
+    if type(quality) == "number" then return quality end
+
+    if not pendingItems[itemID] and Item and Item.CreateFromItemID then
+        local item = Item:CreateFromItemID(itemID)
+        if item then
+            pendingItems[itemID] = true
+            item:ContinueOnItemLoad(function()
+                local _, _, loadedQuality = getItemInfo(itemID)
+                if type(loadedQuality) == "number" then
+                    pendingItems[itemID] = nil
+                    Addon:SendMessage(ns.Events.Item.QualityLoaded)
+                else
+                    Addon:Debug("item quality unavailable for " .. itemID)
+                end
+            end)
+        end
+    end
+end
+
+local function ItemNameLess(a, b)
+    if a.name ~= b.name then return a.name < b.name end
+    if type(a.id) == type(b.id) then return a.id < b.id end
+    return tostring(a.id) < tostring(b.id)
+end
+
+local function ItemRarityLess(a, b)
+    local aq, bq = a.quality or -1, b.quality or -1
+    if aq ~= bq then return aq > bq end
+    local ar, br = a.dropRate or -1, b.dropRate or -1
+    if ar ~= br then return ar > br end
+    return ItemNameLess(a, b)
+end
+
+local function ItemRateLess(a, b)
+    if a.dropRate ~= b.dropRate then return a.dropRate > b.dropRate end
+    return ItemNameLess(a, b)
+end
+
+function ItemData.GetSummary(counts, names, links, qualities, icons, pickCounts, samplePicks, approximate)
+    local items = {}
+    for id, count in pairs(counts or {}) do
+        local itemID, quantity = tonumber(id) or id, tonumber(count)
+        if type(itemID) == "number" and quantity and quantity > 0 then
+            local link = links and (links[itemID] or links[tostring(itemID)])
+            local name = names and (names[itemID] or names[tostring(itemID)])
+            if not name and type(link) == "string" then name = link:match("%[(.-)%]") end
+            local hits = tonumber(pickCounts and (pickCounts[itemID] or pickCounts[tostring(itemID)])) or 0
+            items[#items + 1] = {
+                name = name or tostring(id),
+                id = itemID,
+                link = link,
+                quality = (qualities and (qualities[itemID] or qualities[tostring(itemID)]))
+                    or ItemQuality(itemID),
+                icon = icons and (icons[itemID] or icons[tostring(itemID)]),
+                count = quantity,
+                hits = hits,
+                samplePicks = samplePicks or 0,
+                averageQuantity = hits > 0 and quantity / hits or nil,
+                dropRate = samplePicks and samplePicks > 0
+                    and (hits / samplePicks * 100) or nil,
+                dropRateApproximate = approximate,
+            }
+        end
+    end
+    table.sort(items, ItemRarityLess)
+    return items
+end
+
+local function InsertTop(items, item, limit, less)
+    for i = 1, limit do
+        if not items[i] or less(item, items[i]) then
+            table.insert(items, i, item)
+            if #items > limit then items[limit + 1] = nil end
+            return
+        end
+    end
+end
+
+function ItemData.GetTooltipItems(row)
+    local samplePicks = tonumber(row.itemSamplePicks) or 0
+    if samplePicks <= 0 or type(row.items) ~= "table" then return {} end
+
+    local limit, commonLimit = 5, 2
+    local rarest, commonest = {}, {}
+    for itemKey, quantity in pairs(row.items) do
+        local itemID = tonumber(itemKey) or itemKey
+        local stringID = tostring(itemID)
+        local hits = tonumber(row.itemPicks and (row.itemPicks[itemID] or row.itemPicks[stringID])) or 0
+        if (tonumber(quantity) or 0) > 0 and hits > 0 then
+            local link = row.itemLinks and (row.itemLinks[itemID] or row.itemLinks[stringID])
+            local name = row.itemNames and (row.itemNames[itemID] or row.itemNames[stringID])
+            if not name and type(link) == "string" then name = link:match("%[(.-)%]") end
+            local quality = row.itemQualities and (row.itemQualities[itemID] or row.itemQualities[stringID])
+            local item = {
+                id = itemID,
+                name = name or tostring(itemID),
+                quality = quality or (type(itemID) == "number" and ItemQuality(itemID)) or nil,
+                dropRate = hits / samplePicks * 100,
+            }
+            InsertTop(rarest, item, limit, ItemRarityLess)
+            InsertTop(commonest, item, commonLimit, ItemRateLess)
+        end
+    end
+
+    local selected, included = {}, {}
+    for _, item in ipairs(commonest) do
+        selected[#selected + 1], included[item] = item, true
+    end
+    for _, item in ipairs(rarest) do
+        if #selected == limit then break end
+        if not included[item] then selected[#selected + 1] = item end
+    end
+    table.sort(selected, ItemRarityLess)
+    return selected
+end

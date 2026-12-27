@@ -217,6 +217,7 @@ end
 
 function UI:Init()
     Addon:RegisterMessage(ns.Events.UI.Toggle, self, "Toggle")
+    Addon:RegisterMessage(ns.Events.Item.QualityLoaded, self, "QueueRefreshIfShown")
     Addon:RegisterMessage(ns.Events.Loot.PickRecorded, self, "QueueRefreshIfShown")
     Addon:RegisterMessage(ns.Events.Loot.ContainerRecorded, self, "QueueRefreshIfShown")
     Addon:RegisterMessage(ns.Events.Loot.MarkClassificationChanged, self, "QueueRefreshIfShown")
