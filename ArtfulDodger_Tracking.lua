@@ -389,7 +389,7 @@ function Addon:UNIT_SPELLCAST_SENT(unit, target, castGUID, spellID)
     local rec = {
         at = GetTime(), castGUID = Readable(castGUID) and castGUID or nil,
         candidates = candidates, restricted = restricted, restrictedDead = restrictedDead, diff = Difficulty(),
-        classification = classification,
+        classification = classification, targetName = targetName,
     }
     if targetName and #candidates == 1 and not restricted then
         local candidate = candidates[1]
@@ -437,7 +437,7 @@ function Addon:UNIT_SPELLCAST_SUCCEEDED(unit, castGUID, spellID)
     self.db.totals.casts = self.db.totals.casts + 1
 
     local sent = self.sentCast
-    local candidates, restricted, restrictedDead, classification
+    local candidates, restricted, restrictedDead, classification, targetName
     if RecentAttempt(sent, ATTEMPT_TIMEOUT) and Readable(sent.castGUID)
         and Readable(castGUID) and sent.castGUID ~= castGUID then
         TraceLootDecision("pickpocket success ignored: cast GUID mismatch")
@@ -452,6 +452,7 @@ function Addon:UNIT_SPELLCAST_SUCCEEDED(unit, castGUID, spellID)
     if RecentAttempt(sent, ATTEMPT_TIMEOUT) and CastGUIDMatches(sent.castGUID, castGUID) then
         candidates, restricted, restrictedDead, classification =
             sent.candidates, sent.restricted, sent.restrictedDead, sent.classification
+        targetName = sent.targetName
     else
         candidates, restricted, restrictedDead, classification = CaptureCandidates(nil)
     end
@@ -461,7 +462,7 @@ function Addon:UNIT_SPELLCAST_SUCCEEDED(unit, castGUID, spellID)
         castGUID = Readable(castGUID) and castGUID or nil,
         castCounted = true, castGeneration = self.historyGeneration or 0,
         candidates = candidates, restricted = restricted, restrictedDead = restrictedDead, diff = Difficulty(),
-        classification = classification,
+        classification = classification, targetName = targetName,
         mapID = mapID, zone = zone, subzone = subzone,
         mapX = mapX, mapY = mapY,
         at = GetTime(), copper = 0, items = {},
@@ -773,8 +774,17 @@ local function HandlePickLoot(self, event)
         return
     end
 
-    if #rec.candidates == 1 then
-        local candidate = rec.candidates[1]
+    local candidate = #rec.candidates == 1 and rec.candidates[1] or nil
+    if not candidate and #rec.candidates == 0 and not rec.restricted
+        and rec.targetName then
+        local currentCandidates, restricted = CaptureCandidates(rec.targetName)
+        if not restricted and #currentCandidates == 1 then
+            candidate = currentCandidates[1]
+            TraceLootDecision(event .. ": recovered candidate from live unit",
+                "guid=" .. TraceValue(candidate.guid))
+        end
+    end
+    if candidate then
         local sourceMatches = LootSourceMatches(candidate.guid)
         local dead = CurrentDeathState(candidate.guid)
         local unitLoot = self.lastUnitLoot
