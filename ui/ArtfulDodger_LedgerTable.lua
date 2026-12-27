@@ -210,12 +210,16 @@ local function CreateLootButton(row, index)
     return button
 end
 
-local function RenderLoot(row, items, x, compact, expanded, perLine, sampleLabel, query)
+local function RenderLoot(row, items, x, compact, expanded, perLine, sampleLabel, query,
+    rowTop, viewportTop, viewportBottom)
     items = items or {}
     local limit = compact and 1 or (expanded and #items or math.min(perLine, #items))
-    for index, item in ipairs(items) do
-        if index > limit then break end
-        local button = CreateLootButton(row, index)
+    local first = math.max(1, math.floor((viewportTop - rowTop) / ROW_HEIGHT) * perLine + 1)
+    local last = math.min(limit, math.ceil((viewportBottom - rowTop) / ROW_HEIGHT) * perLine)
+    for index = first, last do
+        local item = items[index]
+        local button = CreateLootButton(row, index - first + 1)
+        if button.itemID ~= item.id and GameTooltip:IsOwned(button) then GameTooltip:Hide() end
         button:ClearAllPoints()
         button:SetPoint("LEFT", row, "TOPLEFT", x + ((index - 1) % perLine) * LOOT_BUTTON_WIDTH,
             -ROW_HEIGHT / 2 - math.floor((index - 1) / perLine) * ROW_HEIGHT)
@@ -236,8 +240,11 @@ local function RenderLoot(row, items, x, compact, expanded, perLine, sampleLabel
         button:Show()
         if GameTooltip:IsOwned(button) then ShowLootTooltip(button) end
     end
-    for index = limit + 1, #(row.lootButtons or {}) do
-        row.lootButtons[index]:Hide()
+    local used = math.max(0, last - first + 1)
+    for index = used + 1, #(row.lootButtons or {}) do
+        local button = row.lootButtons[index]
+        if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+        button:Hide()
     end
 end
 
@@ -719,12 +726,14 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
             else
                 cell:SetWidth(widths[columnIndex] - 12)
             end
-            local value = column.key == "loot" and LedgerRows.GetLoot(data) or data[column.key]
+            local limit = not expanded and (activeView == "items" and 1 or perLine) or nil
+            local value = column.key == "loot" and LedgerRows.GetLoot(data, limit) or data[column.key]
             if column.key == "loot" then
                 cell:SetText("")
                 renderedLoot = true
                 RenderLoot(row, value, rowX + 7, activeView == "items", expanded, perLine,
-                    activeView == "containers" and "openings" or "lifts", frame.matchQuery)
+                    activeView == "containers" and "openings" or "lifts", frame.matchQuery,
+                    rowTop, viewportTop, viewportBottom)
             elseif column.key == "goodsLocations" then
                 local label = not data.locations and "Not tracked"
                     or (#data.locations == 0 and "Not recorded" or "")
@@ -829,9 +838,8 @@ function LedgerTable.RefreshVisible(frame)
     local first, last = low, low - 1
     local bottom = offset + frame.scroll:GetHeight()
     while last < count and render.offsets[last + 1] < bottom do last = last + 1 end
-    local hasLocationLines = render.view == "items" or render.view == "containers"
-    local firstLine = hasLocationLines and math.floor(offset / ROW_HEIGHT) or nil
-    local lastLine = hasLocationLines and math.ceil(bottom / ROW_HEIGHT) or nil
+    local firstLine = math.floor(offset / ROW_HEIGHT)
+    local lastLine = math.ceil(bottom / ROW_HEIGHT)
     if render.renderedFirst == first and render.renderedLast == last
         and render.renderedFirstLine == firstLine and render.renderedLastLine == lastLine then return end
     ClearVisibleLoot(render, first, last)

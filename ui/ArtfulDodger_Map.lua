@@ -296,6 +296,7 @@ function PinMixin:OnAcquired(location)
 end
 
 function PinMixin:OnReleased()
+    if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     self.location = nil
     self.locationX, self.locationY = nil, nil
     MapCanvasPinMixin.OnReleased(self)

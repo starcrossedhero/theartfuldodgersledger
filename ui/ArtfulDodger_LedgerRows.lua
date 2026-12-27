@@ -321,15 +321,16 @@ function LedgerRows.GetRows(view)
     return rows
 end
 
-function LedgerRows.GetLoot(row)
-    if not row.loot then
+function LedgerRows.GetLoot(row, limit)
+    if not row.loot or row.lootLimit ~= limit then
         local entry = row.lootKey
         if entry then
             row.loot = ns.ItemData.GetSummary(entry.items, entry.itemNames, entry.itemLinks, entry.itemQualities,
-                entry.itemIcons, entry.itemPicks, entry.itemSamplePicks or 0, entry.itemRatesApproximate)
+                entry.itemIcons, entry.itemPicks, entry.itemSamplePicks or 0, entry.itemRatesApproximate, limit)
         else
             row.loot = { { id = row.id, name = row.name, link = row.link, count = row.count } }
         end
+        row.lootLimit = limit
     end
     return row.loot
 end

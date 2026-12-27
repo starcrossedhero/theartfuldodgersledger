@@ -50,36 +50,6 @@ local function ItemRateLess(a, b)
     return ItemNameLess(a, b)
 end
 
-function ItemData.GetSummary(counts, names, links, qualities, icons, pickCounts, samplePicks, approximate)
-    local items = {}
-    for id, count in pairs(counts or {}) do
-        local itemID, quantity = tonumber(id) or id, tonumber(count)
-        if type(itemID) == "number" and quantity and quantity > 0 then
-            local link = links and (links[itemID] or links[tostring(itemID)])
-            local name = names and (names[itemID] or names[tostring(itemID)])
-            if not name and type(link) == "string" then name = link:match("%[(.-)%]") end
-            local hits = tonumber(pickCounts and (pickCounts[itemID] or pickCounts[tostring(itemID)])) or 0
-            items[#items + 1] = {
-                name = name or tostring(id),
-                id = itemID,
-                link = link,
-                quality = (qualities and (qualities[itemID] or qualities[tostring(itemID)]))
-                    or ItemQuality(itemID),
-                icon = icons and (icons[itemID] or icons[tostring(itemID)]),
-                count = quantity,
-                hits = hits,
-                samplePicks = samplePicks or 0,
-                averageQuantity = hits > 0 and quantity / hits or nil,
-                dropRate = samplePicks and samplePicks > 0
-                    and (hits / samplePicks * 100) or nil,
-                dropRateApproximate = approximate,
-            }
-        end
-    end
-    table.sort(items, ItemRarityLess)
-    return items
-end
-
 local function InsertTop(items, item, limit, less)
     for i = 1, limit do
         if not items[i] or less(item, items[i]) then
@@ -90,12 +60,52 @@ local function InsertTop(items, item, limit, less)
     end
 end
 
+function ItemData.GetSummary(counts, names, links, qualities, icons, pickCounts, samplePicks, approximate, limit)
+    local items, candidate = {}, {}
+    for id, count in pairs(counts or {}) do
+        local itemID, quantity = tonumber(id) or id, tonumber(count)
+        if type(itemID) == "number" and quantity and quantity > 0 then
+            local link = links and (links[itemID] or links[tostring(itemID)])
+            local name = names and (names[itemID] or names[tostring(itemID)])
+            if not name and type(link) == "string" then name = link:match("%[(.-)%]") end
+            local hits = tonumber(pickCounts and (pickCounts[itemID] or pickCounts[tostring(itemID)])) or 0
+            candidate.name = name or tostring(id)
+            candidate.id = itemID
+            candidate.quality = (qualities and (qualities[itemID] or qualities[tostring(itemID)]))
+                or ItemQuality(itemID)
+            candidate.dropRate = samplePicks and samplePicks > 0 and (hits / samplePicks * 100) or nil
+            if not limit or #items < limit or ItemRarityLess(candidate, items[limit]) then
+                local item = {
+                    name = candidate.name,
+                    id = itemID,
+                    link = link,
+                    quality = candidate.quality,
+                    icon = icons and (icons[itemID] or icons[tostring(itemID)]),
+                    count = quantity,
+                    hits = hits,
+                    samplePicks = samplePicks or 0,
+                    averageQuantity = hits > 0 and quantity / hits or nil,
+                    dropRate = candidate.dropRate,
+                    dropRateApproximate = approximate,
+                }
+                if limit then
+                    InsertTop(items, item, limit, ItemRarityLess)
+                else
+                    items[#items + 1] = item
+                end
+            end
+        end
+    end
+    if not limit then table.sort(items, ItemRarityLess) end
+    return items
+end
+
 function ItemData.GetTooltipItems(row, includeUnknown)
     local samplePicks = tonumber(row.itemSamplePicks) or 0
     if (samplePicks <= 0 and not includeUnknown) or type(row.items) ~= "table" then return {} end
 
     local limit, commonLimit = 5, 2
-    local rarest, commonest = {}, {}
+    local rarest, commonest, candidate = {}, {}, {}
     for itemKey, quantity in pairs(row.items) do
         local itemID = tonumber(itemKey) or itemKey
         local stringID = tostring(itemID)
@@ -106,16 +116,25 @@ function ItemData.GetTooltipItems(row, includeUnknown)
             local name = row.itemNames and (row.itemNames[itemID] or row.itemNames[stringID])
             if not name and type(link) == "string" then name = link:match("%[(.-)%]") end
             local quality = row.itemQualities and (row.itemQualities[itemID] or row.itemQualities[stringID])
-            local item = {
-                id = itemID,
-                name = name or tostring(itemID),
-                quality = quality or (type(itemID) == "number" and ItemQuality(itemID)) or nil,
-                averageQuantity = hits > 0 and numericQuantity / hits or nil,
-                dropRate = samplePicks > 0 and hits > 0 and hits / samplePicks * 100 or nil,
-                dropRateApproximate = row.itemRatesApproximate,
-            }
-            InsertTop(rarest, item, limit, ItemRarityLess)
-            if item.dropRate then InsertTop(commonest, item, commonLimit, ItemRateLess) end
+            candidate.id = itemID
+            candidate.name = name or tostring(itemID)
+            candidate.quality = quality or (type(itemID) == "number" and ItemQuality(itemID)) or nil
+            candidate.dropRate = samplePicks > 0 and hits > 0 and hits / samplePicks * 100 or nil
+            local isRare = #rarest < limit or ItemRarityLess(candidate, rarest[limit])
+            local isCommon = candidate.dropRate
+                and (#commonest < commonLimit or ItemRateLess(candidate, commonest[commonLimit]))
+            if isRare or isCommon then
+                local item = {
+                    id = candidate.id,
+                    name = candidate.name,
+                    quality = candidate.quality,
+                    averageQuantity = hits > 0 and numericQuantity / hits or nil,
+                    dropRate = candidate.dropRate,
+                    dropRateApproximate = row.itemRatesApproximate,
+                }
+                if isRare then InsertTop(rarest, item, limit, ItemRarityLess) end
+                if isCommon then InsertTop(commonest, item, commonLimit, ItemRateLess) end
+            end
         end
     end
 
