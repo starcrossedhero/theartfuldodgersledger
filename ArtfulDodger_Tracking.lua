@@ -58,8 +58,8 @@ function Addon:TraceLootEvent(event, ...)
     if isCastSent or isCastResult then
         local spellID
         if isCastSent then spellID = select(4, ...) else spellID = select(3, ...) end
-        if ReadableNum(spellID) and spellID ~= ClientCompatibility.pickpocketSpellID
-            and spellID ~= ClientCompatibility.pickLockSpellID then return end
+        if not ReadableNum(spellID) or (spellID ~= ClientCompatibility.pickpocketSpellID
+            and spellID ~= ClientCompatibility.pickLockSpellID) then return end
     elseif event ~= "UNIT_LOOT" and event ~= "LOOT_READY" and event ~= "LOOT_OPENED"
         and event ~= "LOOT_SLOT_CLEARED"
         and event ~= "LOOT_CLOSED" and event ~= "UI_ERROR_MESSAGE" then
