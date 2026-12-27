@@ -264,10 +264,7 @@ local function ShowGoodsLocationTooltip(button)
         if #summary.items > 0 then
             GameTooltip:AddLine(indent .. "Take:", 0.9, 0.82, 0.45)
             for index = 1, math.min(3, #summary.items) do
-                local item = summary.items[index]
-                local detail = "x" .. tostring(item.quantity)
-                if item.rate then detail = detail .. (" (%.1f%%)"):format(item.rate) end
-                GameTooltip:AddDoubleLine(indent .. "  " .. item.name, detail, 1, 1, 1, 0.75, 0.85, 0.75)
+                ns.Tooltips.AddItemLine(GameTooltip, summary.items[index], indent .. "  ")
             end
         end
     else

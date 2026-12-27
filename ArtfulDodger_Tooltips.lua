@@ -4,6 +4,8 @@ if not Addon then return end
 
 local Readable = ns.Readable
 local PickpocketStates = ns.PickpocketStates
+local Tooltips = {}
+ns.Tooltips = Tooltips
 
 local TIP_ROBBED  = "Robbed"
 local TIP_YES     = "Known Mark"
@@ -17,6 +19,24 @@ local TIP_ITEMS   = "Take"
 local function FormatRemaining(seconds)
     seconds = math.max(0, math.ceil(seconds))
     return ("%d:%02d"):format(math.floor(seconds / 60), seconds % 60)
+end
+
+function Tooltips.AddItemLine(tooltip, item, indent)
+    local quantity = item.averageQuantity and math.floor(item.averageQuantity + 0.5)
+    local name = item.name .. (quantity and quantity > 1 and (" x%d"):format(quantity) or "")
+    local rate = item.dropRate and ("%.1f%%%s"):format(item.dropRate,
+        item.dropRateApproximate and " (estimated)" or "") or "--"
+    local color = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[item.quality or -1]
+    local r, g, b = 0.9, 0.9, 0.9
+    if color then r, g, b = color.r, color.g, color.b end
+    if type(tooltip.AddDoubleLine) == "function" then
+        tooltip:AddDoubleLine(indent .. name, rate, r, g, b, 0.9, 0.9, 0.9)
+    else
+        name = ("|cff%02x%02x%02x%s|r"):format(
+            math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5),
+            math.floor(b * 255 + 0.5), name)
+        tooltip:AddLine(indent .. name .. " - " .. rate, 0.9, 0.9, 0.9)
+    end
 end
 
 local function GuidFromTooltip(tooltip, data)
@@ -102,20 +122,7 @@ local function OnUnitTooltip(tooltip, data)
     if showItems then
         tooltip:AddLine(indent .. TIP_ITEMS .. ":", 0.9, 0.82, 0.45)
         for _, drop in ipairs(drops) do
-            local rate = ("%.1f%%%s"):format(drop.dropRate,
-                row.itemRatesApproximate and " (estimated)" or "")
-            local color = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[drop.quality or -1]
-            local r, g, b = 0.9, 0.9, 0.9
-            if color then r, g, b = color.r, color.g, color.b end
-            if type(tooltip.AddDoubleLine) == "function" then
-                tooltip:AddDoubleLine(indent .. "  " .. drop.name, rate,
-                    r, g, b, 0.9, 0.9, 0.9)
-            else
-                local name = ("|cff%02x%02x%02x%s|r"):format(
-                    math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5),
-                    math.floor(b * 255 + 0.5), drop.name)
-                tooltip:AddLine(indent .. "  " .. name .. " - " .. rate, 0.9, 0.9, 0.9)
-            end
+            Tooltips.AddItemLine(tooltip, drop, indent .. "  ")
         end
     end
 end

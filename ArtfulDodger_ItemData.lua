@@ -45,7 +45,8 @@ local function ItemRarityLess(a, b)
 end
 
 local function ItemRateLess(a, b)
-    if a.dropRate ~= b.dropRate then return a.dropRate > b.dropRate end
+    local ar, br = a.dropRate or -1, b.dropRate or -1
+    if ar ~= br then return ar > br end
     return ItemNameLess(a, b)
 end
 
@@ -89,9 +90,9 @@ local function InsertTop(items, item, limit, less)
     end
 end
 
-function ItemData.GetTooltipItems(row)
+function ItemData.GetTooltipItems(row, includeUnknown)
     local samplePicks = tonumber(row.itemSamplePicks) or 0
-    if samplePicks <= 0 or type(row.items) ~= "table" then return {} end
+    if (samplePicks <= 0 and not includeUnknown) or type(row.items) ~= "table" then return {} end
 
     local limit, commonLimit = 5, 2
     local rarest, commonest = {}, {}
@@ -99,7 +100,8 @@ function ItemData.GetTooltipItems(row)
         local itemID = tonumber(itemKey) or itemKey
         local stringID = tostring(itemID)
         local hits = tonumber(row.itemPicks and (row.itemPicks[itemID] or row.itemPicks[stringID])) or 0
-        if (tonumber(quantity) or 0) > 0 and hits > 0 then
+        local numericQuantity = tonumber(quantity) or 0
+        if numericQuantity > 0 and (hits > 0 or includeUnknown) then
             local link = row.itemLinks and (row.itemLinks[itemID] or row.itemLinks[stringID])
             local name = row.itemNames and (row.itemNames[itemID] or row.itemNames[stringID])
             if not name and type(link) == "string" then name = link:match("%[(.-)%]") end
@@ -108,10 +110,12 @@ function ItemData.GetTooltipItems(row)
                 id = itemID,
                 name = name or tostring(itemID),
                 quality = quality or (type(itemID) == "number" and ItemQuality(itemID)) or nil,
-                dropRate = hits / samplePicks * 100,
+                averageQuantity = hits > 0 and numericQuantity / hits or nil,
+                dropRate = samplePicks > 0 and hits > 0 and hits / samplePicks * 100 or nil,
+                dropRateApproximate = row.itemRatesApproximate,
             }
             InsertTop(rarest, item, limit, ItemRarityLess)
-            InsertTop(commonest, item, commonLimit, ItemRateLess)
+            if item.dropRate then InsertTop(commonest, item, commonLimit, ItemRateLess) end
         end
     end
 

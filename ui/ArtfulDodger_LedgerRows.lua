@@ -22,29 +22,13 @@ function LedgerRows.GetLocationSummary(location)
     local summary = {
         picks = tonumber(location.picks) or 0,
         copper = tonumber(location.copper) or 0,
-        items = {},
+        items = ns.ItemData.GetSummary(location.items, location.itemNames, location.itemLinks,
+            location.itemQualities, location.itemIcons, location.itemPicks,
+            tonumber(location.itemSamplePicks) or 0, location.itemRatesApproximate),
     }
-    local samplePicks = tonumber(location.itemSamplePicks) or 0
-    for itemKey, count in pairs(location.items or {}) do
-        local itemID, quantity = tonumber(itemKey), tonumber(count)
-        if itemID and quantity and quantity > 0 then
-            local name = location.itemNames
-                and (location.itemNames[itemKey] or location.itemNames[itemID])
-            local link = location.itemLinks
-                and (location.itemLinks[itemKey] or location.itemLinks[itemID])
-            if not name and type(link) == "string" then name = link:match("%[(.-)%]") end
-            local hits = tonumber(location.itemPicks
-                and (location.itemPicks[itemKey] or location.itemPicks[itemID])) or 0
-            summary.items[#summary.items + 1] = {
-                name = name or tostring(itemID),
-                quantity = quantity,
-                rate = samplePicks > 0 and hits / samplePicks * 100 or nil,
-            }
-        end
-    end
     table.sort(summary.items, function(a, b)
-        if a.quantity == b.quantity then return a.name < b.name end
-        return a.quantity > b.quantity
+        if a.count == b.count then return a.name < b.name end
+        return a.count > b.count
     end)
     return summary
 end

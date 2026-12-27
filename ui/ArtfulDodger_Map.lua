@@ -20,7 +20,6 @@ local MAP_ITEMS = "Take"
 local MAP_LOCKBOXES = "Lockboxes cracked"
 local MIN_MAP_COORDINATE, MAX_MAP_COORDINATE = 0, 1
 local MAX_MAP_ANCESTORS = 100
-local MAX_TOOLTIP_ITEMS = 3
 local PIN_SIZE = 30
 local PIN_ICON_SIZE = 24
 local PIN_GAP = 4
@@ -155,7 +154,7 @@ end
 local function NewLocationAggregate(mapID, name)
     return {
         mapID = mapID, displayName = name, zone = name,
-        picks = 0, copper = 0, items = {}, itemNames = {}, itemLinks = {},
+        picks = 0, copper = 0, items = {}, itemNames = {}, itemLinks = {}, itemQualities = {},
         itemPicks = {}, itemSamplePicks = 0, last = 0,
         positionSamples = 0, weightedX = 0, weightedY = 0,
     }
@@ -173,18 +172,27 @@ local function AddToAggregate(aggregate, location, x, y)
     aggregate.picks = aggregate.picks + (tonumber(location.picks) or 0)
     aggregate.copper = aggregate.copper + (tonumber(location.copper) or 0)
     aggregate.itemSamplePicks = aggregate.itemSamplePicks + (tonumber(location.itemSamplePicks) or 0)
+    if location.itemRatesApproximate then aggregate.itemRatesApproximate = true end
     aggregate.last = math.max(aggregate.last, tonumber(location.last) or 0)
 
-    for itemID, quantity in pairs(location.items or {}) do
+    for key, quantity in pairs(location.items or {}) do
+        local itemID = tonumber(key) or key
         aggregate.items[itemID] = (tonumber(aggregate.items[itemID]) or 0) + (tonumber(quantity) or 0)
     end
-    for itemID, name in pairs(location.itemNames or {}) do
+    for key, name in pairs(location.itemNames or {}) do
+        local itemID = tonumber(key) or key
         aggregate.itemNames[itemID] = aggregate.itemNames[itemID] or name
     end
-    for itemID, link in pairs(location.itemLinks or {}) do
+    for key, link in pairs(location.itemLinks or {}) do
+        local itemID = tonumber(key) or key
         aggregate.itemLinks[itemID] = aggregate.itemLinks[itemID] or link
     end
-    for itemID, picks in pairs(location.itemPicks or {}) do
+    for key, quality in pairs(location.itemQualities or {}) do
+        local itemID = tonumber(key) or key
+        aggregate.itemQualities[itemID] = aggregate.itemQualities[itemID] or quality
+    end
+    for key, picks in pairs(location.itemPicks or {}) do
+        local itemID = tonumber(key) or key
         aggregate.itemPicks[itemID] = (tonumber(aggregate.itemPicks[itemID]) or 0) + (tonumber(picks) or 0)
     end
 
@@ -213,9 +221,8 @@ local function ShowLocationTooltip(pin)
 
     local indent = "  "
     local worldLock = location.kind == "worldLock"
-    local summary = ns.LedgerRows.GetLocationSummary(location)
-    local picks = summary.picks
-    local copper = summary.copper
+    local picks = tonumber(location.picks) or 0
+    local copper = tonumber(location.copper) or 0
     local countLabel = worldLock and MAP_LOCKBOXES or MAP_PICKS
     GameTooltip:AddLine(indent .. (countLabel .. ": %d"):format(picks), 1, 1, 1)
     GameTooltip:AddLine(indent .. (MAP_GAINS .. ": %s"):format(ns.Coins(copper)), 1, 1, 1)
@@ -223,14 +230,11 @@ local function ShowLocationTooltip(pin)
         GameTooltip:AddLine(indent .. (MAP_PURSE .. ": %s"):format(ns.Coins(copper / picks)), 1, 1, 1)
     end
 
-    local items = summary.items
+    local items = ns.ItemData.GetTooltipItems(location, true)
     if #items > 0 then
         GameTooltip:AddLine(indent .. MAP_ITEMS .. ":", 0.9, 0.82, 0.45)
-        for index = 1, math.min(MAX_TOOLTIP_ITEMS, #items) do
-            local item = items[index]
-            local detail = "x" .. tostring(item.quantity)
-            if item.rate then detail = detail .. (" (%.1f%%)"):format(item.rate) end
-            GameTooltip:AddDoubleLine(indent .. "  " .. item.name, detail, 1, 1, 1, 0.75, 0.85, 0.75)
+        for _, item in ipairs(items) do
+            ns.Tooltips.AddItemLine(GameTooltip, item, indent .. "  ")
         end
     end
     GameTooltip:Show()
