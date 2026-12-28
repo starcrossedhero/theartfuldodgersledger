@@ -7,6 +7,8 @@ ns.Map = Map
 
 local PIN_TEMPLATE = Addon.isDev and "ArtfulDodgerDevMapPinTemplate" or "ArtfulDodgerMapPinTemplate"
 local provider
+local mapButton
+local mapButtonUsesLibrary = false
 local refreshPending = false
 local refreshAfterCombat = false
 local refreshGeneration = 0
@@ -24,6 +26,83 @@ local PIN_SIZE = 30
 local PIN_ICON_SIZE = 24
 local PIN_GAP = 4
 local PIN_OVERLAP_TOLERANCE = 1e-10
+
+local function UpdateMapButtonTooltip(button)
+    GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+    GameTooltip:SetText(Addon.title, 1, 1, 1)
+    GameTooltip:AddLine(Addon.db.settings.worldMap and "Click to hide map pins" or "Click to show map pins",
+        1, 1, 1)
+    GameTooltip:Show()
+end
+
+local function UpdateMapButton()
+    if not mapButton then return end
+    mapButton.icon:SetDesaturated(not Addon.db.settings.worldMap)
+    mapButton.icon:SetAlpha(Addon.db.settings.worldMap and 1 or 0.5)
+end
+
+local function PositionMapButton()
+    if not mapButton or mapButtonUsesLibrary then return end
+    local map = WorldMapFrame
+    local anchor = map.WorldMapTrackingPinButton
+    if not (anchor and anchor:IsShown()) then anchor = map.WorldMapTrackingOptionsButton end
+    mapButton:ClearAllPoints()
+    if anchor and anchor:IsShown() then
+        mapButton:SetPoint("TOP", anchor, "BOTTOM", 0, 0)
+    else
+        local canvas = map:GetCanvasContainer()
+        mapButton:SetPoint("TOPRIGHT", canvas, "TOPRIGHT", -4, -2)
+    end
+end
+
+local function EnsureMapButton()
+    local libStub = _G.LibStub
+    local buttons = libStub and libStub("Krowi_WorldMapButtons-1.4", true)
+    if mapButton and (mapButtonUsesLibrary or not buttons) then
+        PositionMapButton()
+        return
+    end
+    if mapButton then mapButton:Hide() end
+
+    if buttons then
+        mapButton = buttons:Add(nil, "BUTTON")
+        mapButtonUsesLibrary = true
+    else
+        local parent = WorldMapFrame.overlayFrames and WorldMapFrame or WorldMapFrame.ScrollContainer
+        mapButton = CreateFrame("Button", nil, parent)
+    end
+    local button = mapButton
+    local noOverlay = buttons and buttons.HasNoOverlay or not WorldMapFrame.overlayFrames
+    button:SetFrameStrata(noOverlay and "TOOLTIP" or "HIGH")
+    button:SetSize(32, 32)
+    button:RegisterForClicks("LeftButtonUp")
+    local background = button:CreateTexture(nil, "BACKGROUND")
+    background:SetSize(25, 25)
+    background:SetPoint("TOPLEFT", 3, -4)
+    background:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+    local icon = button:CreateTexture(nil, "ARTWORK")
+    button.icon = icon
+    icon:SetSize(22, 22)
+    icon:SetPoint("TOPLEFT", 5, -5)
+    icon:SetTexture(ns.LedgerIcon)
+    local border = button:CreateTexture(nil, "OVERLAY")
+    border:SetSize(54, 54)
+    border:SetPoint("TOPLEFT")
+    border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+    button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+    button.Refresh = UpdateMapButton
+    button:SetScript("OnClick", function(self)
+        Addon.db.settings.worldMap = not Addon.db.settings.worldMap
+        Map:Refresh()
+        if ns.Options then ns.Options:RefreshMapSetting() end
+        UpdateMapButtonTooltip(self)
+    end)
+    button:SetScript("OnEnter", UpdateMapButtonTooltip)
+    button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    PositionMapButton()
+    UpdateMapButton()
+    button:Show()
+end
 
 local function LayoutPins(mapCanvas)
     local canvas = mapCanvas:GetCanvas()
@@ -461,7 +540,10 @@ function Map:Attach()
     provider = CreateFromMixins(ProviderMixin)
     WorldMapFrame:AddDataProvider(provider)
     if not mapShowHooked and type(WorldMapFrame.HookScript) == "function" then
-        WorldMapFrame:HookScript("OnShow", function() Map:RefreshNow() end)
+        WorldMapFrame:HookScript("OnShow", function()
+            EnsureMapButton()
+            Map:RefreshNow()
+        end)
         WorldMapFrame:HookScript("OnHide", function()
             selectedLocation = nil
             locationZoomGeneration = locationZoomGeneration + 1
@@ -470,9 +552,12 @@ function Map:Attach()
         end)
         mapShowHooked = true
     end
+    hooksecurefunc(WorldMapFrame, "OnMapChanged", PositionMapButton)
+    if WorldMapFrame:IsShown() then EnsureMapButton() end
 end
 
 function Map:Refresh()
+    UpdateMapButton()
     local mapCanvas = provider and provider:GetMap()
     if not mapCanvas or not mapCanvas:IsShown() or refreshPending then return end
 

@@ -3,6 +3,7 @@
 ## Notes: Track your accumulation of pilfered goods
 ## IconTexture: Interface\Icons\INV_Misc_Bag_10
 ## SavedVariables: ArtfulDodgerDB
+## OptionalDeps: Questie
 ## Author: starcrossedhero
 ## Version: @project-version@
 ## AddonCompartmentFunc: ArtfulDodger_OnCompartmentClick

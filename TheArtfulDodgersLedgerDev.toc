@@ -3,6 +3,7 @@
 ## Notes: Development build; tracks separate testing data
 ## IconTexture: Interface\Icons\INV_Misc_Bag_10
 ## SavedVariables: ArtfulDodgerDevDB
+## OptionalDeps: Questie
 ## Author: starcrossedhero
 ## Version: development
 ## AddonCompartmentFunc: ArtfulDodgerDev_OnCompartmentClick

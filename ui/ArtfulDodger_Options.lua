@@ -198,6 +198,7 @@ function Options:Init()
     local copperCheckbox = CreateCheckbox(content, "Show average pickpocket copper in unit tooltips", "tooltipCopper", -514)
     local itemsCheckbox = CreateCheckbox(content, "Show past pickpocket loot and drop rates in unit tooltips", "tooltipItems", -544)
     local mapCheckbox = CreateCheckbox(content, "Show loot statistics on the world map", "worldMap", -574)
+    self.mapCheckbox = mapCheckbox
     local allTypesCheckbox = CreateCheckbox(content, "Treat unknown NPCs of all creature types as possible marks", "allCreatureTypes", -604)
     local minimapCheckbox = CreateCheckbox(content, "Show minimap button", "minimapButton", -634)
     CreateLabel(content, "Utilities", "GameFontNormal",
@@ -246,4 +247,8 @@ function Options:Init()
     local category = Settings.RegisterCanvasLayoutCategory(panel, panel.name)
     Settings.RegisterAddOnCategory(category)
     self.category = category
+end
+
+function Options:RefreshMapSetting()
+    if self.mapCheckbox then self.mapCheckbox:SetChecked(Addon.db.settings.worldMap) end
 end
