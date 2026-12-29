@@ -258,10 +258,6 @@ local function ShowGoodsLocationTooltip(button)
         GameTooltip:AddLine(" ")
         local summary = LedgerRows.GetLocationSummary(boxLocation)
         local indent = "  "
-        if (tonumber(boxLocation.positionSamples) or 0) > 0 then
-            GameTooltip:AddLine(indent .. "Average player position when lockboxes were cracked",
-                0.7, 0.7, 0.7)
-        end
         GameTooltip:AddLine(indent .. ("Lockboxes cracked: %d"):format(summary.picks), 1, 1, 1)
         GameTooltip:AddLine(indent .. ("Gains: %s"):format(ns.Coins(summary.copper)), 1, 1, 1)
         if summary.picks > 0 then
@@ -290,9 +286,9 @@ local function ShowGoodsLocationTooltip(button)
     if location.mapID and location.mapID > 0 then
         GameTooltip:AddLine("Click to open the map", 0.7, 0.85, 0.7)
         if not location.haunt or (tonumber(location.haunt.positionSamples) or 0) <= 0 then
-            GameTooltip:AddLine("No map pin recorded for this location", 0.7, 0.7, 0.7)
-        elseif not ns.Addon.db.settings.worldMap then
-            GameTooltip:AddLine("Enable world map statistics to show the pin", 0.7, 0.7, 0.7)
+            GameTooltip:AddLine("No Haunt pin recorded here", 0.7, 0.7, 0.7)
+        elseif not ns.Addon.db.settings.worldMapHaunts then
+            GameTooltip:AddLine("Enable Haunt pins to show this pin", 0.7, 0.7, 0.7)
         end
     else
         GameTooltip:AddLine("No map recorded for this location", 0.7, 0.7, 0.7)
@@ -978,7 +974,7 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
     elseif activeView == "creatures" then
         frame.tableSummary:SetText("Marks whose pockets were lifted, with their haul and possible take")
     elseif activeView == "locations" then
-        frame.tableSummary:SetText("Click a row to reveal the location on the map.")
+        frame.tableSummary:SetText("Click a Haunt to reveal it on the map")
     elseif activeView == "items" then
         local description = "Odds use recorded lifts from marks known to drop each good"
         for _, item in ipairs(allRows) do

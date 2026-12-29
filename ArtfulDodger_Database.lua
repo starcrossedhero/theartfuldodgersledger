@@ -4,7 +4,7 @@ if not Addon then return end
 
 local ClientCompatibility = ns.ClientCompatibility
 
-local DB_VERSION = 7
+local DB_VERSION = 8
 local MIN_DB_VERSION = 4
 local RECENT_LIMIT = 10000
 
@@ -39,6 +39,16 @@ local MIGRATIONS = {
             end
         end
     end,
+    [8] = function(db)
+        local settings = db.settings
+        if not settings then return end
+        if settings.worldMapHaunts == nil then settings.worldMapHaunts = settings.worldMap end
+        if settings.worldMapMarks == nil then settings.worldMapMarks = settings.worldMapHaunts end
+        settings.worldMap = nil
+        settings.worldMapNPCs = nil
+        settings.worldMapAggregateZoom = nil
+        settings.worldMapLocationZoom = nil
+    end,
 }
 
 local function MigrateDatabase(db)
@@ -64,7 +74,8 @@ local function NewDB()
         build    = ClientCompatibility.buildNumber,
         settings = {
             debug = false,
-            tooltip = true, tooltipCopper = true, tooltipItems = true, worldMap = false,
+            tooltip = true, tooltipCopper = true, tooltipItems = true, worldMapHaunts = true, worldMapMarks = true,
+            worldMapHauntZoom = 2, worldMapMarkZoom = 2,
             lockboxOpener = true, lockboxOpenerPosition = { x = 0, y = 0 },
             targetBadge = true, nameplateBadge = true,
             allCreatureTypes = false,
@@ -117,6 +128,42 @@ function Addon:RecordRecent(entry)
     if self.recentIndexSource == recent then self.recentIndex[entry] = true end
 end
 
+function Addon:InitializeSettings()
+    self.db.settings = self.db.settings or {}
+    local settings = self.db.settings
+    if settings.debug == nil then settings.debug = false end
+    if settings.tooltip == nil then settings.tooltip = true end
+    if settings.allCreatureTypes == nil then settings.allCreatureTypes = false end
+    if settings.lockboxOpener == nil then settings.lockboxOpener = true end
+    if type(settings.lockboxOpenerPosition) ~= "table" then
+        settings.lockboxOpenerPosition = { x = 0, y = 0 }
+    end
+    if type(settings.lockboxOpenerPosition.x) ~= "number" then
+        settings.lockboxOpenerPosition.x = 0
+    end
+    if type(settings.lockboxOpenerPosition.y) ~= "number" then
+        settings.lockboxOpenerPosition.y = 0
+    end
+    if settings.targetBadge == nil then settings.targetBadge = true end
+    if settings.nameplateBadge == nil then settings.nameplateBadge = true end
+    if settings.targetBadgePosition == nil then settings.targetBadgePosition = "AUTO" end
+    if settings.nameplateBadgePosition == nil then settings.nameplateBadgePosition = "AUTO" end
+    if settings.targetBadgeIconSize == nil then settings.targetBadgeIconSize = 16 end
+    if settings.targetBadgePadding == nil then settings.targetBadgePadding = -20 end
+    if settings.nameplateBadgeIconSize == nil then settings.nameplateBadgeIconSize = 16 end
+    if settings.nameplateBadgePadding == nil then settings.nameplateBadgePadding = -5 end
+    if settings.targetBadgeHorizontalOffset == nil then settings.targetBadgeHorizontalOffset = 0 end
+    if settings.nameplateBadgeHorizontalOffset == nil then settings.nameplateBadgeHorizontalOffset = 0 end
+    if settings.tooltipCopper == nil then settings.tooltipCopper = true end
+    if settings.tooltipItems == nil then settings.tooltipItems = true end
+    if settings.targetBadgeVerticalOffset == nil then settings.targetBadgeVerticalOffset = 0 end
+    if settings.nameplateBadgeVerticalOffset == nil then settings.nameplateBadgeVerticalOffset = 0 end
+    if settings.worldMapHaunts == nil then settings.worldMapHaunts = false end
+    if settings.worldMapMarks == nil then settings.worldMapMarks = false end
+    if settings.worldMapHauntZoom == nil then settings.worldMapHauntZoom = 2 end
+    if settings.worldMapMarkZoom == nil then settings.worldMapMarkZoom = 2 end
+end
+
 function Addon:InitializeDatabase()
     local db = _G[self.databaseName]
     if type(db) == "table" and type(db.version) == "number" and db.version >= MIN_DB_VERSION then
@@ -130,35 +177,7 @@ function Addon:InitializeDatabase()
     end
     self.db = db
 
-    self.db.settings = self.db.settings or {}
-    if self.db.settings.debug == nil then self.db.settings.debug = false end
-    if self.db.settings.tooltip == nil then self.db.settings.tooltip = true end
-    if self.db.settings.allCreatureTypes == nil then self.db.settings.allCreatureTypes = false end
-    if self.db.settings.lockboxOpener == nil then self.db.settings.lockboxOpener = true end
-    if type(self.db.settings.lockboxOpenerPosition) ~= "table" then
-        self.db.settings.lockboxOpenerPosition = { x = 0, y = 0 }
-    end
-    if type(self.db.settings.lockboxOpenerPosition.x) ~= "number" then
-        self.db.settings.lockboxOpenerPosition.x = 0
-    end
-    if type(self.db.settings.lockboxOpenerPosition.y) ~= "number" then
-        self.db.settings.lockboxOpenerPosition.y = 0
-    end
-    if self.db.settings.targetBadge == nil then self.db.settings.targetBadge = true end
-    if self.db.settings.nameplateBadge == nil then self.db.settings.nameplateBadge = true end
-    if self.db.settings.targetBadgePosition == nil then self.db.settings.targetBadgePosition = "AUTO" end
-    if self.db.settings.nameplateBadgePosition == nil then self.db.settings.nameplateBadgePosition = "AUTO" end
-    if self.db.settings.targetBadgeIconSize == nil then self.db.settings.targetBadgeIconSize = 16 end
-    if self.db.settings.targetBadgePadding == nil then self.db.settings.targetBadgePadding = -20 end
-    if self.db.settings.nameplateBadgeIconSize == nil then self.db.settings.nameplateBadgeIconSize = 16 end
-    if self.db.settings.nameplateBadgePadding == nil then self.db.settings.nameplateBadgePadding = -5 end
-    if self.db.settings.targetBadgeHorizontalOffset == nil then self.db.settings.targetBadgeHorizontalOffset = 0 end
-    if self.db.settings.nameplateBadgeHorizontalOffset == nil then self.db.settings.nameplateBadgeHorizontalOffset = 0 end
-    if self.db.settings.tooltipCopper == nil then self.db.settings.tooltipCopper = true end
-    if self.db.settings.tooltipItems == nil then self.db.settings.tooltipItems = true end
-    if self.db.settings.targetBadgeVerticalOffset == nil then self.db.settings.targetBadgeVerticalOffset = 0 end
-    if self.db.settings.nameplateBadgeVerticalOffset == nil then self.db.settings.nameplateBadgeVerticalOffset = 0 end
-    if self.db.settings.worldMap == nil then self.db.settings.worldMap = false end
+    self:InitializeSettings()
     self.db.locations = self.db.locations or {}
     self.db.items = self.db.items or {}
     self.db.containers = self.db.containers or {}

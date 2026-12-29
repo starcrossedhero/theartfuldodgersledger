@@ -26,19 +26,30 @@ local PIN_SIZE = 30
 local PIN_ICON_SIZE = 24
 local PIN_GAP = 4
 local PIN_OVERLAP_TOLERANCE = 1e-10
+local MARK_PIN_SIZE = 16
+local MARK_PIN_ICON_SIZE = 12
+local MARK_LAYOUT_RINGS = 8
+local zoomWarningShown = false
+
+local function IsMarkPin(location)
+    return location and (location.kind == "recentPick" or location.kind == "recentLock")
+end
 
 local function UpdateMapButtonTooltip(button)
     GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
     GameTooltip:SetText(Addon.title, 1, 1, 1)
-    GameTooltip:AddLine(Addon.db.settings.worldMap and "Click to hide map pins" or "Click to show map pins",
-        1, 1, 1)
+    GameTooltip:AddLine(Addon.db.settings.worldMapHaunts and "Left-click to hide Haunt pins"
+        or "Left-click to show Haunt pins", 1, 1, 1)
+    GameTooltip:AddLine(Addon.db.settings.worldMapMarks and "Right-click to hide Mark pins"
+        or "Right-click to show Mark pins", 1, 1, 1)
     GameTooltip:Show()
 end
 
 local function UpdateMapButton()
     if not mapButton then return end
-    mapButton.icon:SetDesaturated(not Addon.db.settings.worldMap)
-    mapButton.icon:SetAlpha(Addon.db.settings.worldMap and 1 or 0.5)
+    local enabled = Addon.db.settings.worldMapHaunts or Addon.db.settings.worldMapMarks
+    mapButton.icon:SetDesaturated(not enabled)
+    mapButton.icon:SetAlpha(enabled and 1 or 0.5)
 end
 
 local function PositionMapButton()
@@ -75,7 +86,7 @@ local function EnsureMapButton()
     local noOverlay = buttons and buttons.HasNoOverlay or not WorldMapFrame.overlayFrames
     button:SetFrameStrata(noOverlay and "TOOLTIP" or "HIGH")
     button:SetSize(32, 32)
-    button:RegisterForClicks("LeftButtonUp")
+    button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     local background = button:CreateTexture(nil, "BACKGROUND")
     background:SetSize(25, 25)
     background:SetPoint("TOPLEFT", 3, -4)
@@ -91,8 +102,9 @@ local function EnsureMapButton()
     border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
     button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
     button.Refresh = UpdateMapButton
-    button:SetScript("OnClick", function(self)
-        Addon.db.settings.worldMap = not Addon.db.settings.worldMap
+    button:SetScript("OnClick", function(self, mouseButton)
+        local key = mouseButton == "RightButton" and "worldMapMarks" or "worldMapHaunts"
+        Addon.db.settings[key] = not Addon.db.settings[key]
         Map:Refresh()
         if ns.Options then ns.Options:RefreshMapSetting() end
         UpdateMapButtonTooltip(self)
@@ -104,7 +116,7 @@ local function EnsureMapButton()
     button:Show()
 end
 
-local function LayoutPins(mapCanvas)
+local function LayoutHauntPins(mapCanvas)
     local canvas = mapCanvas:GetCanvas()
     local width, height = canvas:GetWidth(), canvas:GetHeight()
     local canvasScale = mapCanvas:GetCanvasScale()
@@ -115,7 +127,7 @@ local function LayoutPins(mapCanvas)
     for pin in mapCanvas:EnumeratePinsByTemplate(PIN_TEMPLATE) do
         if pin.locationX and pin.locationY then
             pin:ApplyCurrentScale()
-            pins[#pins + 1] = pin
+            if not IsMarkPin(pin.location) then pins[#pins + 1] = pin end
         end
     end
     table.sort(pins, function(first, second)
@@ -230,6 +242,55 @@ local function ChildMapOnTarget(sourceMapID, targetMapID, mapInfoCache)
     end
 end
 
+local function IsDetailMap(mapCanvas)
+    local mapID = mapCanvas:GetMapID()
+    if not mapID then return false end
+    local info = MapInfo(mapID, {})
+    local mapTypes = Enum and Enum.UIMapType
+    local mapType = info and info.mapType
+    if not mapType or (mapType ~= (mapTypes and mapTypes.Zone or 3)
+        and mapType ~= (mapTypes and mapTypes.Dungeon or 4)
+        and mapType ~= (mapTypes and mapTypes.Micro or 5)) then
+        return false
+    end
+    return true
+end
+
+local function ZoomThreshold(mapCanvas, depth)
+    depth = tonumber(depth)
+    if depth == 0 then return false end
+    if not depth or depth < 1 or depth % 1 ~= 0 then return nil end
+    local scroll = mapCanvas.ScrollContainer
+    local levels = scroll and scroll.zoomLevels
+    if type(levels) ~= "table" or #levels == 0 then return nil end
+    local level = levels[math.max(1, #levels - depth + 1)]
+    local scale = type(level) == "table" and tonumber(level.scale)
+    if not scale or scale <= 0 then return nil end
+    return scale
+end
+
+local function MapLayerVisibility(mapCanvas, settings, reportError)
+    local showHaunts = not not settings.worldMapHaunts
+    local showMarks = not not settings.worldMapMarks
+    if not IsDetailMap(mapCanvas) then return showHaunts, false end
+
+    local hauntThreshold, markThreshold = false, false
+    if showHaunts then hauntThreshold = ZoomThreshold(mapCanvas, settings.worldMapHauntZoom) end
+    if showMarks then markThreshold = ZoomThreshold(mapCanvas, settings.worldMapMarkZoom) end
+    local scale = mapCanvas:GetCanvasScale()
+    if hauntThreshold == nil or markThreshold == nil
+        or ((hauntThreshold or markThreshold) and (not scale or scale <= 0)) then
+        if reportError and not zoomWarningShown then
+            Addon:Print("Map zoom unavailable; pin zoom settings ignored.")
+            zoomWarningShown = true
+        end
+        return showHaunts, showMarks
+    end
+    if hauntThreshold and scale >= hauntThreshold then showHaunts = false end
+    if markThreshold and scale < markThreshold then showMarks = false end
+    return showHaunts, showMarks
+end
+
 local function NewLocationAggregate(mapID, name)
     return {
         mapID = mapID, displayName = name, zone = name,
@@ -281,9 +342,86 @@ local function AddToAggregate(aggregate, location, x, y)
     aggregate.weightedY = aggregate.weightedY + y * samples
 end
 
+local function ShowOverallTake(row, count, title, countLabel)
+    local copper = tonumber(row.copper) or 0
+    GameTooltip:AddLine(title, 0.9, 0.82, 0.45)
+    GameTooltip:AddLine(("  " .. countLabel .. ": %d"):format(count), 1, 1, 1)
+    GameTooltip:AddLine(("  " .. MAP_PURSE .. ": %s"):format(ns.Coins(copper / count)), 1, 1, 1)
+    local items = ns.ItemData.GetTooltipItems(row, true)
+    if #items > 0 then
+        GameTooltip:AddLine("  " .. MAP_ITEMS .. ":", 0.9, 0.82, 0.45)
+        for _, item in ipairs(items) do
+            ns.Tooltips.AddItemLine(GameTooltip, item, "    ")
+        end
+    end
+end
+
+local function ShowMarkTooltip(pin)
+    local location = pin.location
+    local entry = location.entry
+    local mark = entry.npc and Addon.db.npcs[Addon.NpcKey(entry.npc, entry.diff)]
+    GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
+    GameTooltip:SetText(ns.ResolveNPCName(entry.npc, mark and mark.name, entry.name))
+    local place = entry.subzone or entry.zone
+    if place then GameTooltip:AddLine(place, 0.75, 0.75, 0.75) end
+    if entry.diff and entry.diff > 0 then
+        local difficulty = ns.LedgerRows.GetDifficultyName(entry.diff) or ("Difficulty " .. entry.diff)
+        GameTooltip:AddLine(difficulty, 0.75, 0.75, 0.75)
+    end
+    GameTooltip:AddLine(("Nearby recent lifts: %d"):format(location.picks), 1, 1, 1)
+    if mark and (tonumber(mark.picks) or 0) > 0 then
+        ShowOverallTake(mark, tonumber(mark.picks), "Mark history (all locations):", MAP_PICKS)
+    elseif not entry.npc then
+        GameTooltip:AddLine("Mark not identified", 0.75, 0.75, 0.75)
+        GameTooltip:AddLine(("Recorded " .. MAP_GAINS .. ": %s"):format(
+            ns.Coins(tonumber(entry.copper) or 0)), 1, 1, 1)
+    else
+        GameTooltip:AddLine("Mark statistics unavailable", 0.75, 0.75, 0.75)
+    end
+    if type(entry.sources) == "table" and #entry.sources > 1 then
+        GameTooltip:AddLine("This job includes multiple loot sources.", 0.75, 0.75, 0.75)
+    end
+    if type(entry.t) == "number" and entry.t > 0 then
+        GameTooltip:AddLine("Latest: " .. date("%m/%d %H:%M", entry.t), 0.75, 0.75, 0.75)
+    end
+    GameTooltip:Show()
+end
+
+local function ShowMarkLockTooltip(pin)
+    local location, entry = pin.location, pin.location.entry
+    GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
+    GameTooltip:SetText(location.boxName)
+    local place = entry.subzone or entry.zone
+    if place then GameTooltip:AddLine(place, 0.75, 0.75, 0.75) end
+    GameTooltip:AddLine(("Nearby recent lockboxes cracked: %d"):format(location.picks), 1, 1, 1)
+    local group
+    for _, candidate in ipairs(Addon:GetContainerGroups()) do
+        if candidate.world and candidate.name == location.boxName then
+            group = candidate
+            break
+        end
+    end
+    if group and (tonumber(group.openings) or 0) > 0 then
+        ShowOverallTake(group, tonumber(group.openings), "Lockbox history (all locations):", MAP_LOCKBOXES)
+    else
+        GameTooltip:AddLine("Lockbox statistics unavailable", 0.75, 0.75, 0.75)
+    end
+    if type(entry.t) == "number" and entry.t > 0 then
+        GameTooltip:AddLine("Latest: " .. date("%m/%d %H:%M", entry.t), 0.75, 0.75, 0.75)
+    end
+    GameTooltip:Show()
+end
+
 local function ShowLocationTooltip(pin)
     local location = pin.location
     if not location then return end
+    if location.kind == "recentPick" then
+        ShowMarkTooltip(pin)
+        return
+    elseif location.kind == "recentLock" then
+        ShowMarkLockTooltip(pin)
+        return
+    end
 
     GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
     GameTooltip:SetText(location.boxName or location.displayName or location.subzone or location.zone or "Known Haunt")
@@ -293,7 +431,6 @@ local function ShowLocationTooltip(pin)
         if location.subzone and location.zone and location.subzone ~= location.zone then
             GameTooltip:AddLine(location.zone, 0.75, 0.75, 0.75)
         end
-        GameTooltip:AddLine("Average player position when lockboxes were cracked", 0.7, 0.7, 0.7)
     elseif location.zone and location.subzone and location.zone ~= location.subzone then
         GameTooltip:AddLine(location.zone, 0.75, 0.75, 0.75)
     end
@@ -349,7 +486,11 @@ end
 function PinMixin:OnAcquired(location)
     self.location = location
     local isSelected = SameLocation(location, selectedLocation) or location.containsSelected
-    if isSelected then
+    if IsMarkPin(location) then
+        self.MarkerBackground:SetColorTexture(0.35, 0.22, 0.05, 0.95)
+        self:SetSize(MARK_PIN_SIZE, MARK_PIN_SIZE)
+        self.Texture:SetSize(MARK_PIN_ICON_SIZE, MARK_PIN_ICON_SIZE)
+    elseif isSelected then
         self.MarkerBackground:SetColorTexture(0.65, 0.05, 0.15, 1)
         self:SetSize(PIN_SIZE + 8, PIN_SIZE + 8)
         self.Texture:SetSize(PIN_ICON_SIZE + 2, PIN_ICON_SIZE + 2)
@@ -361,15 +502,19 @@ function PinMixin:OnAcquired(location)
     local baseScale = self:GetMap():GetScaleForMinZoom()
     self:SetScalingLimits(1, baseScale, baseScale)
     self:ApplyCurrentScale()
-    self.Texture:SetTexture(location.kind == "worldLock"
+    self.Texture:SetTexture((location.kind == "worldLock" or location.kind == "recentLock")
         and "Interface\\Icons\\INV_Box_01" or "Interface\\Icons\\INV_Misc_Coin_01")
     self.Texture:SetTexCoord(0, 1, 0, 1)
     self.Texture:SetVertexColor(1, 1, 1, 1)
     self.Texture:SetAlpha(1)
     self.Texture:Show()
-    self.Count:SetText(tostring(location.picks or 0))
-    self.Count:SetTextColor(1, 1, 1, 1)
-    self.Count:Show()
+    if IsMarkPin(location) then
+        self.Count:Hide()
+    else
+        self.Count:SetText(tostring(location.picks or 0))
+        self.Count:SetTextColor(1, 1, 1, 1)
+        self.Count:Show()
+    end
     self:SetAlpha(1)
     self:Show()
 end
@@ -407,27 +552,187 @@ function ProviderMixin:RemoveAllData()
 end
 
 function ProviderMixin:OnCanvasScaleChanged()
-    LayoutPins(self:GetMap())
+    local mapCanvas = self:GetMap()
+    if not mapCanvas then return end
+    local settings = Addon.db and Addon.db.settings
+    if mapCanvas:IsShown() and settings and (settings.worldMapHaunts or settings.worldMapMarks) then
+        local showHaunts, showMarks = MapLayerVisibility(mapCanvas, settings)
+        if self.showHaunts ~= showHaunts or self.showMarks ~= showMarks then
+            if InCombatLockdown() then
+                refreshAfterCombat = true
+            else
+                Map:Refresh()
+            end
+        end
+    end
+    LayoutHauntPins(mapCanvas)
 end
 
 function ProviderMixin:OnCanvasSizeChanged()
-    LayoutPins(self:GetMap())
+    local mapCanvas = self:GetMap()
+    if not mapCanvas then return end
+    LayoutHauntPins(mapCanvas)
+    local settings = Addon.db and Addon.db.settings
+    local needsRefresh = self.showMarks
+    if mapCanvas:IsShown() and settings and (settings.worldMapHaunts or settings.worldMapMarks) then
+        local showHaunts, showMarks = MapLayerVisibility(mapCanvas, settings)
+        needsRefresh = needsRefresh or self.showHaunts ~= showHaunts or self.showMarks ~= showMarks
+    end
+    if needsRefresh then
+        if InCombatLockdown() then
+            refreshAfterCombat = true
+        else
+            Map:Refresh()
+        end
+    end
 end
 
-function ProviderMixin:RefreshAllData()
-    self:RemoveAllData()
-    refreshAfterCombat = false
-    local mapCanvas = self:GetMap()
-    if not mapCanvas or not mapCanvas:IsShown() then return end
-    if not (Addon.db and Addon.db.settings and Addon.db.settings.worldMap) then return end
+local function PlaceMarkPins(mapCanvas, locations, width, height)
+    if #locations == 0 then return end
+    local currentScale = mapCanvas:GetCanvasScale()
+    local minimum = mapCanvas:GetScaleForMinZoom()
+    local detailScale = ZoomThreshold(mapCanvas, Addon.db.settings.worldMapMarkZoom) or minimum
+    if not currentScale or currentScale <= 0 or not detailScale or detailScale <= 0 then return end
 
-    local targetMapID = mapCanvas:GetMapID()
-    if not targetMapID then return end
-    -- AcquirePin updates protected mouse passthrough settings on current clients.
-    if InCombatLockdown() then
-        refreshAfterCombat = true
-        return
+    local widthPixels, heightPixels = width * detailScale, height * detailScale
+    local size = MARK_PIN_SIZE * locations[1].pin:GetScale() * currentScale + 2
+    local occupied = {}
+    local maxHalfWidth, maxHalfHeight = size / 2, size / 2
+    local function AddPoint(x, y, halfWidth, halfHeight)
+        local column, row = math.floor(x / size), math.floor(y / size)
+        occupied[column] = occupied[column] or {}
+        occupied[column][row] = occupied[column][row] or {}
+        local points = occupied[column][row]
+        points[#points + 1] = { x = x, y = y, halfWidth = halfWidth, halfHeight = halfHeight }
+        maxHalfWidth, maxHalfHeight = math.max(maxHalfWidth, halfWidth), math.max(maxHalfHeight, halfHeight)
     end
+    for pin in mapCanvas:EnumeratePinsByTemplate(PIN_TEMPLATE) do
+        if pin.location and not IsMarkPin(pin.location) then
+            local x, y = pin:GetPosition()
+            if x and y then
+                AddPoint(x * widthPixels, y * heightPixels,
+                    pin:GetWidth() * pin:GetScale() * currentScale / 2 + 1,
+                    pin:GetHeight() * pin:GetScale() * currentScale / 2 + 1)
+            end
+        end
+    end
+    local function IsAvailable(x, y)
+        if x < 0 or x > widthPixels or y < 0 or y > heightPixels then return false end
+        local column, row = math.floor(x / size), math.floor(y / size)
+        local rangeX = math.ceil((size / 2 + maxHalfWidth) / size)
+        local rangeY = math.ceil((size / 2 + maxHalfHeight) / size)
+        for dx = -rangeX, rangeX do
+            local nearby = occupied[column + dx]
+            if nearby then
+                for dy = -rangeY, rangeY do
+                    for _, point in ipairs(nearby[row + dy] or {}) do
+                        if math.abs(x - point.x) < size / 2 + point.halfWidth
+                            and math.abs(y - point.y) < size / 2 + point.halfHeight then return false end
+                    end
+                end
+            end
+        end
+        return true
+    end
+    local function FindPosition(x, y)
+        if IsAvailable(x, y) then return x, y end
+        for ring = 1, MARK_LAYOUT_RINGS do
+            for dx = -ring, ring do
+                for dy = -ring, ring do
+                    if math.abs(dx) == ring or math.abs(dy) == ring then
+                        local candidateX, candidateY = x + dx * size, y + dy * size
+                        if IsAvailable(candidateX, candidateY) then return candidateX, candidateY end
+                    end
+                end
+            end
+        end
+    end
+    local overlapping = 0
+    for _, location in ipairs(locations) do
+        local originalX, originalY = location.x * widthPixels, location.y * heightPixels
+        local x, y = FindPosition(originalX, originalY)
+        if not x then
+            overlapping = overlapping + 1
+            x, y = originalX, originalY
+        end
+        AddPoint(x, y, size / 2, size / 2)
+        location.pin:SetPosition(x / widthPixels, y / heightPixels)
+    end
+    if overlapping > 0 then
+        Addon:Print(("%d Mark pins may overlap."):format(overlapping))
+    end
+end
+
+local function AddMarkPins(mapCanvas, targetMapID)
+    local canvas = mapCanvas:GetCanvas()
+    local width, height = canvas:GetWidth(), canvas:GetHeight()
+    local scale = mapCanvas:GetScaleForMaxZoom()
+    if not width or not height or not scale or width <= 0 or height <= 0 or scale <= 0 then return end
+
+    local projections, cells, locations = {}, {}, {}
+    local recent = Addon.db.recent or {}
+    for index = #recent, 1, -1 do
+        local entry = Addon:GetRecent(index)
+        local sourceMapID = tonumber(entry.mapID)
+        local isPick = entry.recordType == ns.HistoryRecordTypes.Mark and entry.outcome == ns.HistoryOutcomes.Picked
+        local isWorldLock = entry.recordType == ns.HistoryRecordTypes.Lockbox
+            and entry.outcome == ns.HistoryOutcomes.LockboxOpened
+            and tonumber(entry.worldObjectID) and tonumber(entry.worldObjectID) > 0
+        if (isPick or isWorldLock) and sourceMapID and sourceMapID > 0 then
+            if projections[sourceMapID] == nil then
+                local left, right, top, bottom = MapProjection(sourceMapID, targetMapID)
+                projections[sourceMapID] = left and { left, right, top, bottom } or false
+            end
+            local projection = projections[sourceMapID]
+            if projection then
+                local x, y = LocationPosition({ positionX = entry.mapX, positionY = entry.mapY },
+                    projection[1], projection[2], projection[3], projection[4])
+                if x and y then
+                    local cellX = math.floor(x * width * scale / MARK_PIN_SIZE)
+                    local cellY = math.floor(y * height * scale / MARK_PIN_SIZE)
+                    local column = cells[cellX]
+                    if not column then
+                        column = {}
+                        cells[cellX] = column
+                    end
+                    local cell = column[cellY] or {}
+                    column[cellY] = cell
+                    local key, boxName
+                    if isWorldLock then
+                        local container = Addon.db.containers[ns.ContainerKey(entry.worldObjectID, true)]
+                        boxName = container and container.name or entry.name
+                        if type(boxName) ~= "string" or boxName == "" then
+                            boxName = "Lockbox " .. entry.worldObjectID
+                        end
+                        key = "lockbox:" .. boxName
+                    else
+                        key = entry.npc and ("npc:" .. Addon.NpcKey(entry.npc, entry.diff)) or entry
+                    end
+                    local location = cell[key]
+                    if not location then
+                        location = {
+                            kind = isWorldLock and "recentLock" or "recentPick",
+                            picks = 0, entry = entry, boxName = boxName, x = x, y = y,
+                        }
+                        cell[key] = location
+                        locations[#locations + 1] = location
+                    end
+                    location.picks = location.picks + 1
+                end
+            end
+        end
+    end
+    for _, location in ipairs(locations) do
+        local pin = mapCanvas:AcquirePin(PIN_TEMPLATE, location)
+        location.pin = pin
+        pin.locationX, pin.locationY = location.x, location.y
+        pin:SetPosition(location.x, location.y)
+        pin:Show()
+    end
+    PlaceMarkPins(mapCanvas, locations, width, height)
+end
+
+local function AddHauntPins(mapCanvas, targetMapID)
     local mapInfoCache, aggregates, worldAggregates = {}, {}, {}
     for mapKey, zones in pairs(Addon.db.locations or {}) do
         local sourceMapID = tonumber(mapKey)
@@ -455,7 +760,7 @@ function ProviderMixin:RefreshAllData()
                                         end
                                         AddToAggregate(aggregate, location, x, y)
                                     else
-                                        local pin = self:GetMap():AcquirePin(PIN_TEMPLATE, location)
+                                        local pin = mapCanvas:AcquirePin(PIN_TEMPLATE, location)
                                         pin.locationX, pin.locationY = x, y
                                         pin:SetPosition(x, y)
                                         pin:Show()
@@ -472,7 +777,7 @@ function ProviderMixin:RefreshAllData()
         aggregate.positionX = aggregate.weightedX / aggregate.positionSamples
         aggregate.positionY = aggregate.weightedY / aggregate.positionSamples
         aggregate.weightedX, aggregate.weightedY = nil, nil
-        local pin = self:GetMap():AcquirePin(PIN_TEMPLATE, aggregate)
+        local pin = mapCanvas:AcquirePin(PIN_TEMPLATE, aggregate)
         pin.locationX, pin.locationY = aggregate.positionX, aggregate.positionY
         pin:SetPosition(aggregate.positionX, aggregate.positionY)
         pin:Show()
@@ -529,7 +834,28 @@ function ProviderMixin:RefreshAllData()
             pin:Show()
         end
     end
-    LayoutPins(mapCanvas)
+end
+
+function ProviderMixin:RefreshAllData()
+    self:RemoveAllData()
+    self.showHaunts, self.showMarks = false, false
+    refreshAfterCombat = false
+    local mapCanvas = self:GetMap()
+    if not mapCanvas or not mapCanvas:IsShown() then return end
+    local settings = Addon.db and Addon.db.settings
+    if not settings or not (settings.worldMapHaunts or settings.worldMapMarks) then return end
+
+    local targetMapID = mapCanvas:GetMapID()
+    if not targetMapID then return end
+    -- AcquirePin updates protected mouse passthrough settings on current clients.
+    if InCombatLockdown() then
+        refreshAfterCombat = true
+        return
+    end
+    self.showHaunts, self.showMarks = MapLayerVisibility(mapCanvas, settings, true)
+    if self.showHaunts then AddHauntPins(mapCanvas, targetMapID) end
+    LayoutHauntPins(mapCanvas)
+    if self.showMarks then AddMarkPins(mapCanvas, targetMapID) end
 end
 
 function Map:Attach()
@@ -636,9 +962,16 @@ function Map:Debug()
     if not worldMap then
         lines[1] = "Map provider is not attached."
     else
-        local count = 0
+        local count, markPins, recentLifts, recentLocks = 0, 0, 0, 0
         for pin in worldMap:EnumeratePinsByTemplate(PIN_TEMPLATE) do
             count = count + 1
+            if pin.location and pin.location.kind == "recentPick" then
+                markPins = markPins + 1
+                recentLifts = recentLifts + pin.location.picks
+            elseif pin.location and pin.location.kind == "recentLock" then
+                markPins = markPins + 1
+                recentLocks = recentLocks + pin.location.picks
+            end
             if count == 1 then
                 local x, y = pin:GetPosition()
                 local texture = pin.Texture
@@ -654,8 +987,25 @@ function Map:Debug()
             end
         end
         lines[#lines + 1] = "Active pins: " .. tostring(count)
+        lines[#lines + 1] = ("Mark pins: %d (%d lifts, %d lockboxes)"):format(
+            markPins, recentLifts, recentLocks)
+        lines[#lines + 1] = "Haunt pins visible: " .. tostring(provider.showHaunts == true)
+        lines[#lines + 1] = "Mark pins visible: " .. tostring(provider.showMarks == true)
+        if worldMap:IsShown() then
+            local scale = worldMap:GetCanvasScale()
+            local scroll = worldMap.ScrollContainer
+            local levels = scroll and scroll.zoomLevels
+            if type(levels) == "table" and #levels > 0 and scale
+                and type(scroll.GetZoomLevelIndexForScale) == "function" then
+                lines[#lines + 1] = ("Zoom level: %d / %d"):format(scroll:GetZoomLevelIndexForScale(scale), #levels)
+            end
+            lines[#lines + 1] = "Canvas scale: " .. tostring(scale)
+                .. " (min " .. tostring(worldMap:GetScaleForMinZoom())
+                .. ", max " .. tostring(worldMap:GetScaleForMaxZoom()) .. ")"
+        end
     end
-    lines[#lines + 1] = "Map display enabled: " .. tostring(Addon.db.settings.worldMap)
+    lines[#lines + 1] = "Haunt pins enabled: " .. tostring(Addon.db.settings.worldMapHaunts)
+    lines[#lines + 1] = "Mark pins enabled: " .. tostring(Addon.db.settings.worldMapMarks)
     local output = table.concat(lines, "\n")
     if ns.UI and type(ns.UI.ShowText) == "function" then
         ns.UI:ShowText(output)
@@ -667,6 +1017,8 @@ end
 function Map:Init()
     Addon:RegisterMessage(ns.Events.Loot.PickRecorded, self, "Refresh")
     Addon:RegisterMessage(ns.Events.Loot.ContainerRecorded, self, "Refresh")
+    Addon:RegisterMessage(ns.Events.Loot.AttributionChanged, self, "Refresh")
+    Addon:RegisterMessage(ns.Events.History.AttemptRecorded, self, "Refresh")
     Addon:RegisterMessage(ns.Events.History.RecordsDeleted, self, "Refresh")
     Addon:RegisterMessage(ns.Events.History.Reset, self, "OnHistoryReset")
 

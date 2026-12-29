@@ -26,12 +26,12 @@ local function CreateCheckbox(parent, text, key, y)
     label:SetText(text)
 
     checkbox:SetScript("OnClick", function(self)
-        Addon.db.settings[key] = self:GetChecked()
+        Addon.db.settings[key] = self:GetChecked() and true or false
         if (key == "targetBadge" or key == "nameplateBadge" or key == "allCreatureTypes") and ns.Badges then
             ns.Badges:Refresh()
         end
         if key == "lockboxOpener" and ns.Opener then ns.Opener:Refresh() end
-        if key == "worldMap" and ns.Map then ns.Map:Refresh() end
+        if (key == "worldMapHaunts" or key == "worldMapMarks") and ns.Map then ns.Map:Refresh() end
         if key == "minimapButton" and ns.UI then ns.UI:RefreshMinimapButton() end
     end)
     return checkbox
@@ -44,6 +44,14 @@ local DIRECTIONS = {
     { value = "LEFT", label = "Left" },
     { value = "RIGHT", label = "Right" },
 }
+local HAUNT_ZOOM_OPTIONS = { { value = 0, label = "Never" } }
+local MARK_ZOOM_OPTIONS = { { value = 0, label = "Any zoom" } }
+for count = 1, 10 do
+    local label = ("Top %d %s"):format(count, count == 1 and "level" or "levels")
+    HAUNT_ZOOM_OPTIONS[#HAUNT_ZOOM_OPTIONS + 1] = { value = count, label = label }
+    MARK_ZOOM_OPTIONS[#MARK_ZOOM_OPTIONS + 1] = { value = count, label = label }
+end
+
 local function ChoiceLabel(choices, selectedValue)
     for _, choice in ipairs(choices) do
         if choice.value == selectedValue then return choice.label end
@@ -66,7 +74,11 @@ local function CreateDropdown(parent, text, key, choices, y)
             info.func = function()
                 Addon.db.settings[key] = selectedValue
                 UIDropDownMenu_SetText(dropdown, selectedLabel)
-                if ns.Badges then ns.Badges:Refresh() end
+                if key == "worldMapHauntZoom" or key == "worldMapMarkZoom" then
+                    if ns.Map then ns.Map:Refresh() end
+                elseif ns.Badges then
+                    ns.Badges:Refresh()
+                end
             end
             UIDropDownMenu_AddButton(info, level)
         end
@@ -166,7 +178,7 @@ function Options:Init()
     scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -26, 0)
     local content = CreateFrame("Frame", nil, scroll)
     content:SetPoint("TOPLEFT", scroll, "TOPLEFT", 0, 0)
-    content:SetSize(1, 820)
+    content:SetSize(1, 930)
     scroll:SetScrollChild(content)
     local function ResizeContent(self)
         content:SetWidth(math.max(1, self:GetWidth()))
@@ -196,21 +208,27 @@ function Options:Init()
     local nameplateHorizontalOffset = CreateSlider(content, "ADLNameplateBadgeHorizontalOffsetSlider", "nameplateBadgeHorizontalOffset", "Horizontal offset", -32, 32, -430)
     local nameplateVerticalOffset = CreateSlider(content, "ADLNameplateBadgeVerticalOffsetSlider", "nameplateBadgeVerticalOffset", "Vertical offset", -32, 32, -464)
     local copperCheckbox = CreateCheckbox(content, "Show average pickpocket copper in unit tooltips", "tooltipCopper", -514)
-    local itemsCheckbox = CreateCheckbox(content, "Show past pickpocket loot and drop rates in unit tooltips", "tooltipItems", -544)
-    local mapCheckbox = CreateCheckbox(content, "Show loot statistics on the world map", "worldMap", -574)
-    self.mapCheckbox = mapCheckbox
-    local allTypesCheckbox = CreateCheckbox(content, "Treat unknown NPCs of all creature types as possible marks", "allCreatureTypes", -604)
-    local minimapCheckbox = CreateCheckbox(content, "Show minimap button", "minimapButton", -634)
+    local itemsCheckbox = CreateCheckbox(content, "Show pickpocket loot and drop rates in unit tooltips", "tooltipItems", -544)
+    local hauntPinsCheckbox = CreateCheckbox(content, "Show Haunt pins on the world map", "worldMapHaunts", -574)
+    local markPinsCheckbox = CreateCheckbox(content, "Show Mark pins on the world map", "worldMapMarks", -604)
+    local hauntZoom = CreateDropdown(content, "Hide Haunt pins at", "worldMapHauntZoom",
+        HAUNT_ZOOM_OPTIONS, -634)
+    local markZoom = CreateDropdown(content, "Show Mark pins at", "worldMapMarkZoom",
+        MARK_ZOOM_OPTIONS, -674)
+    self.hauntPinsCheckbox = hauntPinsCheckbox
+    self.markPinsCheckbox = markPinsCheckbox
+    local allTypesCheckbox = CreateCheckbox(content, "Treat unknown NPCs of all creature types as possible marks", "allCreatureTypes", -714)
+    local minimapCheckbox = CreateCheckbox(content, "Show minimap button", "minimapButton", -744)
     CreateLabel(content, "Utilities", "GameFontNormal",
-        "TOPLEFT", content, "TOPLEFT", 28, -682)
-    local openerCheckbox = CreateCheckbox(content, "Show lockbox and junkbox opener", "lockboxOpener", -702)
+        "TOPLEFT", content, "TOPLEFT", 28, -792)
+    local openerCheckbox = CreateCheckbox(content, "Show lockbox and junkbox opener", "lockboxOpener", -812)
 
     CreateLabel(content, "Data", "GameFontNormal",
-        "TOPLEFT", content, "TOPLEFT", 28, -748)
-    CreateButton(content, "Reset Session", 28, -768, function()
+        "TOPLEFT", content, "TOPLEFT", 28, -858)
+    CreateButton(content, "Reset Session", 28, -878, function()
         StaticPopup_Show(SESSION_RESET)
     end)
-    CreateButton(content, "Clear History", 230, -768, function()
+    CreateButton(content, "Clear History", 230, -878, function()
         StaticPopup_Show(HISTORY_RESET)
     end)
 
@@ -237,7 +255,10 @@ function Options:Init()
         nameplateVerticalOffset:SetValue(Addon.db.settings.nameplateBadgeVerticalOffset)
         copperCheckbox:SetChecked(Addon.db.settings.tooltipCopper)
         itemsCheckbox:SetChecked(Addon.db.settings.tooltipItems)
-        mapCheckbox:SetChecked(Addon.db.settings.worldMap)
+        hauntPinsCheckbox:SetChecked(Addon.db.settings.worldMapHaunts)
+        markPinsCheckbox:SetChecked(Addon.db.settings.worldMapMarks)
+        UIDropDownMenu_SetText(hauntZoom, ChoiceLabel(HAUNT_ZOOM_OPTIONS, Addon.db.settings.worldMapHauntZoom))
+        UIDropDownMenu_SetText(markZoom, ChoiceLabel(MARK_ZOOM_OPTIONS, Addon.db.settings.worldMapMarkZoom))
         allTypesCheckbox:SetChecked(Addon.db.settings.allCreatureTypes)
         openerCheckbox:SetChecked(Addon.db.settings.lockboxOpener)
         minimapCheckbox:SetChecked(ns.UI and ns.UI:IsMinimapButtonEnabled())
@@ -250,5 +271,6 @@ function Options:Init()
 end
 
 function Options:RefreshMapSetting()
-    if self.mapCheckbox then self.mapCheckbox:SetChecked(Addon.db.settings.worldMap) end
+    if self.hauntPinsCheckbox then self.hauntPinsCheckbox:SetChecked(Addon.db.settings.worldMapHaunts) end
+    if self.markPinsCheckbox then self.markPinsCheckbox:SetChecked(Addon.db.settings.worldMapMarks) end
 end
