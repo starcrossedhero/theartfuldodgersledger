@@ -38,6 +38,12 @@ function Commands:ChatCommandListener(input)
         else
             Addon:StartInspect()
         end
+    elseif input == "profile" then
+        ns.Profiler:Show()
+    elseif input == "profile on" then
+        ns.Profiler:Start()
+    elseif input == "profile off" then
+        ns.Profiler:Stop()
     elseif input == "debug" or input == "debug on" or input == "debug off" then
         local enabled
         if input == "debug on" then enabled = true
@@ -65,6 +71,7 @@ function Commands:ChatCommandListener(input)
         print("/" .. L["adl"] .. " " .. L["toggle"] .. " - " .. L["Open or close the ledger"])
         print("/" .. L["adl"] .. " debug [on|off] - " .. L["Enable or disable debug logging"])
         print("/" .. L["adl"] .. " inspect on|off - " .. L["Capture hovered unit details"])
+        print("/" .. L["adl"] .. " profile [on|off] - " .. L["Log map timings and addon memory, or show the log"])
         print("/" .. L["adl"] .. " " .. L["reset"] .. " " .. L["session"] .. " - " .. L["Clear this session's take"])
         print("/" .. L["adl"] .. " " .. L["reset"] .. " " .. L["history"] .. " - " .. L["Wipe the ledger's recorded history"])
     else

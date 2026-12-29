@@ -22,6 +22,15 @@ The configuration uses Lua 5.1 globals and explicitly lists the WoW and addon gl
 
 Linting does not verify that an API exists on every supported client or replace in-game validation.
 
+## Performance profiling
+
+`/adl profile on` logs a baseline, then a sample every 5 seconds. `/adl profile off` logs a whole-run summary. `/adl profile` opens the log (latest 200 lines) in a window for copying. Nothing is saved across reloads.
+
+- **Memory** is this addon's Lua memory. Periodic samples include garbage not yet collected. `on` and `off` force a collection first, so the final "since start" value is retained memory; close the map before `off` to check that map resources are released. It also includes the profile log itself.
+- **Operation lines** are the CPU measure. They time map rebuilds and layout. "map refresh (total)" includes the haunt pin, mark pin, and haunt layout lines. It also counts refreshes that exit early, such as when pins are disabled.
+
+Sampling has its own cost, mainly the memory scan and the forced collections. Each sample reports how long its memory scan took.
+
 ## Database migrations
 
 When changing the saved database schema, increment `DB_VERSION` and add a function to `MIGRATIONS` in [ArtfulDodger_Database.lua](../ArtfulDodger_Database.lua), keyed by the target version. Each function receives the database from the previous version; migrations run in order, and the version advances only after each function succeeds. Make migrations safe to retry: a failed function can leave partial changes in memory. Databases newer than the running addon are rejected rather than replaced. Schemas older than version 4 are not supported.

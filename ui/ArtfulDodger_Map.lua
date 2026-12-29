@@ -116,7 +116,7 @@ local function EnsureMapButton()
     button:Show()
 end
 
-local function LayoutHauntPins(mapCanvas)
+local function ArrangeHauntPins(mapCanvas)
     local canvas = mapCanvas:GetCanvas()
     local width, height = canvas:GetWidth(), canvas:GetHeight()
     local canvasScale = mapCanvas:GetCanvasScale()
@@ -191,6 +191,10 @@ local function LayoutHauntPins(mapCanvas)
     end
 end
 
+local function LayoutHauntPins(mapCanvas)
+    ns.Profiler:Measure("haunt layout", ArrangeHauntPins, mapCanvas)
+end
+
 local function MapProjection(sourceMapID, targetMapID)
     if sourceMapID == targetMapID then
         return MIN_MAP_COORDINATE, MAX_MAP_COORDINATE, MIN_MAP_COORDINATE, MAX_MAP_COORDINATE
@@ -205,8 +209,8 @@ local function MapProjection(sourceMapID, targetMapID)
     return left, right, top, bottom
 end
 
-local function LocationPosition(location, left, right, top, bottom)
-    local x, y = tonumber(location.positionX), tonumber(location.positionY)
+local function LocationPosition(positionX, positionY, left, right, top, bottom)
+    local x, y = tonumber(positionX), tonumber(positionY)
     if not x or not y then return end
     local outsideSource = x < MIN_MAP_COORDINATE or x > MAX_MAP_COORDINATE
         or y < MIN_MAP_COORDINATE or y > MAX_MAP_COORDINATE
@@ -685,7 +689,7 @@ local function AddMarkPins(mapCanvas, targetMapID)
             end
             local projection = projections[sourceMapID]
             if projection then
-                local x, y = LocationPosition({ positionX = entry.mapX, positionY = entry.mapY },
+                local x, y = LocationPosition(entry.mapX, entry.mapY,
                     projection[1], projection[2], projection[3], projection[4])
                 if x and y then
                     local cellX = math.floor(x * width * scale / MARK_PIN_SIZE)
@@ -744,7 +748,8 @@ local function AddHauntPins(mapCanvas, targetMapID)
                     if type(subzones) == "table" then
                         for _, location in pairs(subzones) do
                             if type(location) == "table" and (tonumber(location.positionSamples) or 0) > 0 then
-                                local x, y = LocationPosition(location, left, right, top, bottom)
+                                local x, y = LocationPosition(location.positionX, location.positionY,
+                                    left, right, top, bottom)
                                 if x and y then
                                     if not groupResolved then
                                         groupMapID = ChildMapOnTarget(sourceMapID, targetMapID, mapInfoCache)
@@ -795,7 +800,8 @@ local function AddHauntPins(mapCanvas, targetMapID)
                     for _, subzones in pairs(zones) do
                         for _, location in pairs(subzones) do
                             if (tonumber(location.positionSamples) or 0) > 0 then
-                                local x, y = LocationPosition(location, left, right, top, bottom)
+                                local x, y = LocationPosition(location.positionX, location.positionY,
+                                    left, right, top, bottom)
                                 if x and y then
                                     if groupMapID then
                                         local byName = worldAggregates[groupMapID] or {}
@@ -836,7 +842,7 @@ local function AddHauntPins(mapCanvas, targetMapID)
     end
 end
 
-function ProviderMixin:RefreshAllData()
+local function RebuildPins(self)
     self:RemoveAllData()
     self.showHaunts, self.showMarks = false, false
     refreshAfterCombat = false
@@ -853,9 +859,15 @@ function ProviderMixin:RefreshAllData()
         return
     end
     self.showHaunts, self.showMarks = MapLayerVisibility(mapCanvas, settings, true)
-    if self.showHaunts then AddHauntPins(mapCanvas, targetMapID) end
+    if self.showHaunts then ns.Profiler:Measure("haunt pins", AddHauntPins, mapCanvas, targetMapID) end
     LayoutHauntPins(mapCanvas)
-    if self.showMarks then AddMarkPins(mapCanvas, targetMapID) end
+    if self.showMarks then ns.Profiler:Measure("mark pins", AddMarkPins, mapCanvas, targetMapID) end
+end
+
+-- Blizzard can request several refreshes in one frame (map change, show, resize); build once on the next.
+function ProviderMixin:RefreshAllData()
+    self:RemoveAllData()
+    Map:Refresh()
 end
 
 function Map:Attach()
@@ -868,7 +880,7 @@ function Map:Attach()
     if not mapShowHooked and type(WorldMapFrame.HookScript) == "function" then
         WorldMapFrame:HookScript("OnShow", function()
             EnsureMapButton()
-            Map:RefreshNow()
+            Map:Refresh()
         end)
         WorldMapFrame:HookScript("OnHide", function()
             selectedLocation = nil
@@ -899,7 +911,18 @@ end
 function Map:RefreshNow()
     refreshGeneration = refreshGeneration + 1
     refreshPending = false
-    if provider and provider:GetMap() then provider:RefreshAllData() end
+    if provider and provider:GetMap() then
+        ns.Profiler:Measure("map refresh (total)", RebuildPins, provider)
+    end
+end
+
+function Map:GetPinCount()
+    local mapCanvas = provider and provider:GetMap()
+    local count = 0
+    if mapCanvas then
+        for _ in mapCanvas:EnumeratePinsByTemplate(PIN_TEMPLATE) do count = count + 1 end
+    end
+    return count
 end
 
 function Map:OpenLocation(mapID, subzone, positionX, positionY, location)
@@ -926,7 +949,7 @@ function Map:OpenLocation(mapID, subzone, positionX, positionY, location)
         Addon:Print(("Could not open map %d: %s"):format(mapID, tostring(err)))
         return
     end
-    self:RefreshNow()
+    self:Refresh()
 
     if positionX and ((type(subzone) == "string" and subzone ~= "")
         or (location and location.kind == "worldLock")) then
