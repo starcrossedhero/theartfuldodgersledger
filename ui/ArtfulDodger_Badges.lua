@@ -73,6 +73,7 @@ local function IconFor(parent, anchor, point, relativePoint, x, y, configuredSiz
     local icon = icons[parent]
     if not icon then
         icon = parent:CreateTexture(nil, "OVERLAY")
+        ns.ApplyRoundMask(parent, icon)
         icons[parent] = icon
     end
     local size = tonumber(configuredSize) or 16
@@ -89,6 +90,7 @@ local function BorderFor(parent, icon)
     if not border then
         border = parent:CreateTexture(nil, "OVERLAY", nil, -1)
         border:SetColorTexture(1, 0.72, 0.05, 1)
+        ns.ApplyRoundMask(parent, border)
         borders[parent] = border
     end
     border:ClearAllPoints()
@@ -102,6 +104,14 @@ local function CooldownFor(parent, icon)
     if not cooldown then
         cooldown = CreateFrame("Cooldown", nil, parent, "CooldownFrameTemplate")
         cooldown:SetAllPoints(icon)
+        -- Masks don't clip the cooldown sweep, so it needs its own round texture.
+        if cooldown.SetSwipeTexture then
+            cooldown:SetSwipeTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+            cooldown:SetSwipeColor(0, 0, 0, 0.8)
+        end
+        if cooldown.SetUseCircularEdge then
+            cooldown:SetUseCircularEdge(true)
+        end
         if cooldown.SetHideCountdownNumbers then
             cooldown:SetHideCountdownNumbers(false)
         end

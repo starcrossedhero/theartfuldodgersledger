@@ -18,24 +18,17 @@ local stale = true
 local elapsedSinceUpdate = 0
 local last = {}
 
-local function ApplyRoundMask(frame, texture)
-    local mask = frame:CreateMaskTexture()
-    mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
-    mask:SetAllPoints(texture)
-    texture:AddMaskTexture(mask)
-end
-
 local function CreatePin()
     local pin = CreateFrame("Frame", nil, layer)
     pin:SetSize(PIN_SIZE, PIN_SIZE)
     local background = pin:CreateTexture(nil, "ARTWORK")
     background:SetAllPoints(pin)
     background:SetColorTexture(0.35, 0.22, 0.05, 0.95)
-    ApplyRoundMask(pin, background)
+    ns.ApplyRoundMask(pin, background)
     pin.icon = pin:CreateTexture(nil, "OVERLAY")
     pin.icon:SetSize(PIN_ICON_SIZE, PIN_ICON_SIZE)
     pin.icon:SetPoint("CENTER", pin, "CENTER")
-    ApplyRoundMask(pin, pin.icon)
+    ns.ApplyRoundMask(pin, pin.icon)
     return pin
 end
 

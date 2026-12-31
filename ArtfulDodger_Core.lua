@@ -157,6 +157,14 @@ local function NpcKey(npcID, diff)
 end
 Addon.NpcKey = NpcKey
 
+function ns.ApplyRoundMask(frame, texture)
+    local mask = frame:CreateMaskTexture()
+    mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+    mask:SetAllPoints(texture)
+    texture:AddMaskTexture(mask)
+    return mask
+end
+
 function ns.CoinsText(copper)
     local c = math.floor((copper or 0) + 0.5)
     local g, s, p = math.floor(c / 10000), math.floor((c % 10000) / 100), c % 100

@@ -461,13 +461,6 @@ local function ShowLocationTooltip(pin)
 end
 
 local PinMixin = CreateFromMixins(MapCanvasPinMixin)
-local function ApplyRoundMask(frame, texture)
-    local mask = frame:CreateMaskTexture()
-    mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
-    mask:SetAllPoints(texture)
-    texture:AddMaskTexture(mask)
-    return mask
-end
 
 function PinMixin:OnLoad()
     self:SetSize(PIN_SIZE, PIN_SIZE)
@@ -475,11 +468,11 @@ function PinMixin:OnLoad()
     self.MarkerBackground = self:CreateTexture(nil, "ARTWORK")
     self.MarkerBackground:SetAllPoints(self)
     self.MarkerBackground:SetColorTexture(0.05, 0.05, 0.05, 0.9)
-    self.MarkerBackgroundMask = ApplyRoundMask(self, self.MarkerBackground)
+    self.MarkerBackgroundMask = ns.ApplyRoundMask(self, self.MarkerBackground)
     self.Texture = self:CreateTexture(nil, "OVERLAY", nil, 7)
     self.Texture:SetSize(PIN_ICON_SIZE, PIN_ICON_SIZE)
     self.Texture:SetPoint("CENTER", self, "CENTER")
-    self.TextureMask = ApplyRoundMask(self, self.Texture)
+    self.TextureMask = ns.ApplyRoundMask(self, self.Texture)
     self.Count = self:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     self.Count:SetPoint("BOTTOM", self, "BOTTOM", 0, -1)
     self.Count:SetJustifyH("CENTER")
