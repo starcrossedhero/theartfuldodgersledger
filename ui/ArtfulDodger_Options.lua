@@ -33,6 +33,7 @@ local function CreateCheckbox(parent, text, key, y)
         if key == "lockboxOpener" and ns.Opener then ns.Opener:Refresh() end
         if (key == "worldMapHaunts" or key == "worldMapMarks") and ns.Map then ns.Map:Refresh() end
         if key == "minimapButton" and ns.UI then ns.UI:RefreshMinimapButton() end
+        if key == "minimapMarks" and ns.MinimapMarks then ns.MinimapMarks:Refresh() end
     end)
     return checkbox
 end
@@ -176,7 +177,7 @@ function Options:Init()
     scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -26, 0)
     local content = CreateFrame("Frame", nil, scroll)
     content:SetPoint("TOPLEFT", scroll, "TOPLEFT", 0, 0)
-    content:SetSize(1, 962)
+    content:SetSize(1, 992)
     scroll:SetScrollChild(content)
     local function ResizeContent(self)
         content:SetWidth(math.max(1, self:GetWidth()))
@@ -223,16 +224,17 @@ function Options:Init()
     self.markPinsCheckbox = markPinsCheckbox
     local allTypesCheckbox = CreateCheckbox(content, "Treat unknown NPCs of all creature types as possible marks", "allCreatureTypes", -746)
     local minimapCheckbox = CreateCheckbox(content, "Show minimap button", "minimapButton", -776)
+    local minimapMarksCheckbox = CreateCheckbox(content, "Show Mark pins on the minimap", "minimapMarks", -806)
     CreateLabel(content, "Utilities", "GameFontNormal",
-        "TOPLEFT", content, "TOPLEFT", 28, -824)
-    local openerCheckbox = CreateCheckbox(content, "Show lockbox and junkbox opener", "lockboxOpener", -844)
+        "TOPLEFT", content, "TOPLEFT", 28, -854)
+    local openerCheckbox = CreateCheckbox(content, "Show lockbox and junkbox opener", "lockboxOpener", -874)
 
     CreateLabel(content, "Data", "GameFontNormal",
-        "TOPLEFT", content, "TOPLEFT", 28, -890)
-    CreateButton(content, "Reset Session", 28, -910, function()
+        "TOPLEFT", content, "TOPLEFT", 28, -920)
+    CreateButton(content, "Reset Session", 28, -940, function()
         StaticPopup_Show(SESSION_RESET)
     end)
-    CreateButton(content, "Clear History", 230, -910, function()
+    CreateButton(content, "Clear History", 230, -940, function()
         StaticPopup_Show(HISTORY_RESET)
     end)
 
@@ -266,6 +268,7 @@ function Options:Init()
         allTypesCheckbox:SetChecked(Addon.db.settings.allCreatureTypes)
         openerCheckbox:SetChecked(Addon.db.settings.lockboxOpener)
         minimapCheckbox:SetChecked(ns.UI and ns.UI:IsMinimapButtonEnabled())
+        minimapMarksCheckbox:SetChecked(Addon.db.settings.minimapMarks)
         UpdateBadgeOptions()
     end)
 

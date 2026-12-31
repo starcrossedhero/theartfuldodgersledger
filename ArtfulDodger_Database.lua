@@ -76,6 +76,7 @@ local function NewDB()
             debug = false,
             tooltip = true, tooltipCopper = true, tooltipItems = true, worldMapHaunts = true, worldMapMarks = true,
             worldMapHauntZoom = 2, worldMapMarkZoom = 2,
+            minimapMarks = true,
             lockboxOpener = true, lockboxOpenerPosition = { x = 0, y = 0 },
             targetBadge = true, nameplateBadge = true,
             allCreatureTypes = false,
@@ -162,6 +163,7 @@ function Addon:InitializeSettings()
     if settings.worldMapMarks == nil then settings.worldMapMarks = false end
     if settings.worldMapHauntZoom == nil then settings.worldMapHauntZoom = 2 end
     if settings.worldMapMarkZoom == nil then settings.worldMapMarkZoom = 2 end
+    if settings.minimapMarks == nil then settings.minimapMarks = true end
 end
 
 function Addon:InitializeDatabase()

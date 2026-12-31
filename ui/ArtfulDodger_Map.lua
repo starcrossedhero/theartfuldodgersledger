@@ -678,11 +678,9 @@ local function AddMarkPins(mapCanvas, targetMapID)
     for index = #recent, 1, -1 do
         local entry = Addon:GetRecent(index)
         local sourceMapID = tonumber(entry.mapID)
-        local isPick = entry.recordType == ns.HistoryRecordTypes.Mark and entry.outcome == ns.HistoryOutcomes.Picked
-        local isWorldLock = entry.recordType == ns.HistoryRecordTypes.Lockbox
-            and entry.outcome == ns.HistoryOutcomes.LockboxOpened
-            and tonumber(entry.worldObjectID) and tonumber(entry.worldObjectID) > 0
-        if (isPick or isWorldLock) and sourceMapID and sourceMapID > 0 then
+        local kind = Addon:GetPinKind(entry)
+        local isWorldLock = kind == "recentLock"
+        if kind and sourceMapID and sourceMapID > 0 then
             if projections[sourceMapID] == nil then
                 local left, right, top, bottom = MapProjection(sourceMapID, targetMapID)
                 projections[sourceMapID] = left and { left, right, top, bottom } or false
@@ -715,7 +713,7 @@ local function AddMarkPins(mapCanvas, targetMapID)
                     local location = cell[key]
                     if not location then
                         location = {
-                            kind = isWorldLock and "recentLock" or "recentPick",
+                            kind = kind,
                             picks = 0, entry = entry, boxName = boxName, x = x, y = y,
                         }
                         cell[key] = location

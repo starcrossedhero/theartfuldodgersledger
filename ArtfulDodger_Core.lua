@@ -466,6 +466,7 @@ function Addon:Initialize()
     if ns.Stats  then ns.Stats:Init()  end
     if ns.UI     then ns.UI:Init()     end
     if ns.Map    then ns.Map:Init()    end
+    if ns.MinimapMarks then ns.MinimapMarks:Init() end
     if ns.Commands then ns.Commands:Init() end
     if ns.Badges then ns.Badges:Init() end
     if ns.Opener then ns.Opener:Init() end

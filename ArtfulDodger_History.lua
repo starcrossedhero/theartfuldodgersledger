@@ -8,6 +8,18 @@ local NpcKey = Addon.NpcKey
 local HistoryRecordTypes = ns.HistoryRecordTypes
 local HistoryOutcomes = ns.HistoryOutcomes
 
+-- The kind of map pin a job earns, if any.
+function Addon:GetPinKind(entry)
+    if entry.recordType == HistoryRecordTypes.Mark and entry.outcome == HistoryOutcomes.Picked then
+        return "recentPick"
+    end
+    local worldObjectID = tonumber(entry.worldObjectID)
+    if entry.recordType == HistoryRecordTypes.Lockbox and entry.outcome == HistoryOutcomes.LockboxOpened
+        and worldObjectID and worldObjectID > 0 then
+        return "recentLock"
+    end
+end
+
 -- Aggregates retain lifetime totals; these baselines contain only non-additive
 -- details from legacy and expired records, not another copy of those totals.
 local function LocationKeys(entry)

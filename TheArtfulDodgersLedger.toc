@@ -24,6 +24,7 @@ ui\ArtfulDodger_LedgerTable.lua
 ui\ArtfulDodger_UI.lua
 utils\ArtfulDodger_Inspect.lua
 utils\ArtfulDodger_Profiler.lua
+ui\ArtfulDodger_Button.lua
 ui\ArtfulDodger_Minimap.lua
 ui\ArtfulDodger_Map.lua
 ui\ArtfulDodger_Map.xml

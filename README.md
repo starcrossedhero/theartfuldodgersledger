@@ -13,6 +13,7 @@ The Artful Dodger's Ledger is a World of Warcraft addon for Rogues. It keeps an 
 - Shows pickpocket status, estimated refresh timers, and optional loot summaries in unit tooltips.
 - Adds optional badges to target frames and nameplates, with configurable placement and size.
 - Shows optional Haunt and Mark pins for pickpocket and in-world lockbox activity on the world map, with adjustable zoom. Click a Haunt or a Goods or Lockboxes location to open its map.
+- Optionally marks nearby pickpocket and in-world lockbox spots from recent jobs on the minimap, outside instances.
 - Tracks inventory lockboxes and junkboxes, plus in-world lockboxes opened with Pick Lock. In-world boxes with the same name are grouped in the ledger; an optional movable button opens inventory boxes.
 - Keeps persistent history and a separate summary for the current play session.
 - Keeps the latest 10,000 jobs in The Take, with sortable columns and totals for those jobs; the chronicle shows the latest 15.
