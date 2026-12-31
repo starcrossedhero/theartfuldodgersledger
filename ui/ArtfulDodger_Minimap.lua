@@ -18,6 +18,46 @@ local stale = true
 local elapsedSinceUpdate = 0
 local last = {}
 
+-- Returns the name and the average copper across all locations, when known.
+local function Describe(subject)
+    local entry = subject.entry
+    local name, copper, count = subject.boxName, 0, 0
+    if name then
+        for _, group in ipairs(Addon:GetContainerGroups()) do
+            if group.world and group.name == name then
+                copper, count = group.copper, group.openings
+                break
+            end
+        end
+    else
+        local mark = entry.npc and Addon.db.npcs[Addon.NpcKey(entry.npc, entry.diff)]
+        name = ns.ResolveNPCName(entry.npc, mark and mark.name, entry.name)
+        if mark then copper, count = mark.copper, mark.picks end
+    end
+    count = tonumber(count) or 0
+    return name, count > 0 and (tonumber(copper) or 0) / count or nil
+end
+
+local function ShowTooltip(pin)
+    GameTooltip:SetOwner(pin, "ANCHOR_LEFT")
+    for index, subject in ipairs(pin.point.subjects) do
+        local name, average = Describe(subject)
+        if index == 1 then
+            GameTooltip:SetText(name)
+        else
+            GameTooltip:AddLine(name)
+        end
+        if average then
+            GameTooltip:AddLine(("Average: %s"):format(ns.Coins(average)), 1, 1, 1)
+        end
+    end
+    GameTooltip:Show()
+end
+
+local function HideTooltip(pin)
+    if GameTooltip:IsOwned(pin) then GameTooltip:Hide() end
+end
+
 local function CreatePin()
     local pin = CreateFrame("Frame", nil, layer)
     pin:SetSize(PIN_SIZE, PIN_SIZE)
@@ -29,6 +69,11 @@ local function CreatePin()
     pin.icon:SetSize(PIN_ICON_SIZE, PIN_ICON_SIZE)
     pin.icon:SetPoint("CENTER", pin, "CENTER")
     ns.ApplyRoundMask(pin, pin.icon)
+    pin:SetScript("OnEnter", ShowTooltip)
+    pin:SetScript("OnLeave", HideTooltip)
+    pin:SetScript("OnHide", HideTooltip)
+    -- Let clicks through so the pin doesn't block minimap pings.
+    if pin.SetMouseClickEnabled then pin:SetMouseClickEnabled(false) end
     return pin
 end
 
@@ -54,7 +99,9 @@ end
 local function Rebuild()
     buckets = {}
     local maps, merged = {}, {}
-    for _, entry in ipairs(Addon.db.recent or {}) do
+    -- Newest first, so a tooltip leads with the latest job.
+    for index = #(Addon.db.recent or {}), 1, -1 do
+        local entry = Addon:GetRecent(index)
         local kind = Addon:GetPinKind(entry)
         local mapID, x, y = tonumber(entry.mapID), tonumber(entry.mapX), tonumber(entry.mapY)
         if kind and mapID and mapID > 0 and x and y and x >= 0 and x <= 1 and y >= 0 and y <= 1 then
@@ -64,8 +111,10 @@ local function Rebuild()
                 local north, west = map.north + map.height * y, map.west + map.width * x
                 local key = ("%s:%d:%d:%d"):format(kind, map.instance,
                     math.floor(north / MERGE_YARDS), math.floor(west / MERGE_YARDS))
-                if not merged[key] then
-                    merged[key] = true
+                local point = merged[key]
+                if not point then
+                    point = { north = north, west = west, kind = kind, subjects = {}, seen = {} }
+                    merged[key] = point
                     local instance = buckets[map.instance] or {}
                     buckets[map.instance] = instance
                     local row = math.floor(north / BUCKET_YARDS)
@@ -73,7 +122,22 @@ local function Rebuild()
                     local column = math.floor(west / BUCKET_YARDS)
                     local points = instance[row][column] or {}
                     instance[row][column] = points
-                    points[#points + 1] = { north = north, west = west, kind = kind }
+                    points[#points + 1] = point
+                end
+                local boxName, subject
+                if kind == "recentLock" then
+                    local container = Addon.db.containers[ns.ContainerKey(entry.worldObjectID, true)]
+                    boxName = container and container.name or entry.name
+                    if type(boxName) ~= "string" or boxName == "" then
+                        boxName = "Lockbox " .. entry.worldObjectID
+                    end
+                    subject = boxName
+                else
+                    subject = entry.npc and Addon.NpcKey(entry.npc, entry.diff) or "name:" .. tostring(entry.name)
+                end
+                if not point.seen[subject] then
+                    point.seen[subject] = true
+                    point.subjects[#point.subjects + 1] = { entry = entry, boxName = boxName }
                 end
             end
         end
@@ -165,6 +229,11 @@ local function Update()
                         pin:ClearAllPoints()
                         pin:SetPoint("CENTER", layer, "CENTER", x * halfWidth, y * halfHeight)
                         pin:Show()
+                        -- Pins are reused, so an open tooltip may now describe another point.
+                        if pin.point ~= point then
+                            pin.point = point
+                            if GameTooltip:IsOwned(pin) then ShowTooltip(pin) end
+                        end
                     end
                 end
             end
