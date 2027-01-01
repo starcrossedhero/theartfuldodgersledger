@@ -261,7 +261,7 @@ local function ShowGoodsLocationTooltip(button)
         GameTooltip:AddLine(indent .. ("Lockboxes cracked: %d"):format(summary.picks), 1, 1, 1)
         GameTooltip:AddLine(indent .. ("Gains: %s"):format(ns.Coins(summary.copper)), 1, 1, 1)
         if summary.picks > 0 then
-            GameTooltip:AddLine(indent .. ("Average: %s"):format(ns.Coins(summary.copper / summary.picks)),
+            GameTooltip:AddLine(indent .. ns.ItemData.FormatEstimatedTake(boxLocation, summary.picks),
                 1, 1, 1)
         end
         if #summary.items > 0 then

@@ -1273,20 +1273,40 @@ function Addon:DeleteRecent(selected)
     return deleted, incomplete
 end
 
+local pendingPrices = {}
+
 function Addon:ResolvePrice(itemID)
-    if self.db.prices[itemID] then return end
-    if not (Item and Item.CreateFromItemID) then return end
-    local item = Item:CreateFromItemID(itemID)
-    if not item then return end
-    item:ContinueOnItemLoad(function()
-        -- C_Item.GetItemInfo returns 18 ordered values; sellPrice is #11.
-        local get = ClientCompatibility.getItemInfo
-        if type(get) ~= "function" then return end
+    if not ReadableNum(itemID) then return nil end
+    self.db.prices = self.db.prices or {}
+    local cached = self.db.prices[itemID] or self.db.prices[tostring(itemID)]
+    if ReadableNum(cached) and cached >= 0 then return cached end
+
+    local get = ClientCompatibility.getItemInfo
+    if type(get) ~= "function" then return nil end
+    local function ReadPrice()
+        -- C_Item.GetItemInfo returns sellPrice as its 11th value.
         local ok, price = pcall(function() return select(11, get(itemID)) end)
-        if ok and type(price) == "number" and price > 0 then
+        if not ok then
+            Addon:Debug("item price lookup failed for " .. itemID .. ": " .. tostring(price))
+        elseif ReadableNum(price) and price >= 0 then
             Addon.db.prices[itemID] = price
+            return price
         end
-    end)
+    end
+
+    local price = ReadPrice()
+    if price ~= nil then return price end
+    if not pendingPrices[itemID] and Item and Item.CreateFromItemID then
+        local item = Item:CreateFromItemID(itemID)
+        if item then
+            pendingPrices[itemID] = true
+            item:ContinueOnItemLoad(function()
+                pendingPrices[itemID] = nil
+                if ReadPrice() == nil then Addon:Debug("item price unavailable for " .. itemID) end
+            end)
+        end
+    end
+    return self.db.prices[itemID]
 end
 
 --========== diagnostics ==========

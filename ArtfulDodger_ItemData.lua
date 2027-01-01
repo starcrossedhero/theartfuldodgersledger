@@ -7,6 +7,45 @@ ns.ItemData = ItemData
 
 local pendingItems = {}
 
+local function EstimatedTake(row, count, includeJunkboxes)
+    local copper = tonumber(row.copper)
+    local value = (copper or 0) / count
+    local samples = tonumber(row.itemSamplePicks) or 0
+    local itemValue, partial = 0, samples ~= count or copper == nil
+    for key, quantity in pairs(row.items or {}) do
+        local amount, itemID = tonumber(quantity), tonumber(key)
+        if amount and amount > 0 then
+            local unitValue, unitPartial
+            if includeJunkboxes and itemID and ns.JunkboxItemIDs[itemID] then
+                local containers = Addon.db.containers or {}
+                local box = containers[itemID] or containers[tostring(itemID)]
+                local openings = box and tonumber(box.openings) or 0
+                if openings > 0 then
+                    unitValue, unitPartial = EstimatedTake(box, openings, false)
+                end
+            elseif itemID then
+                unitValue = Addon:ResolvePrice(itemID)
+            end
+            if samples > 0 and unitValue ~= nil then
+                itemValue = itemValue + amount * unitValue
+                if unitPartial then partial = true end
+            else
+                partial = true
+            end
+        end
+    end
+    if samples > 0 then value = value + itemValue / samples end
+    return value, partial
+end
+
+function ItemData.FormatEstimatedTake(row, count)
+    count = tonumber(count) or 0
+    if count <= 0 then return nil end
+
+    local value, partial = EstimatedTake(row, count, true)
+    return ("Typical purse: %s%s"):format(ns.Coins(value), partial and " (partial)" or "")
+end
+
 local function ItemQuality(itemID)
     local getItemInfo = ns.ClientCompatibility.getItemInfo
     if type(getItemInfo) ~= "function" then return nil end

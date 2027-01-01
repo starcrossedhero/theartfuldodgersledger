@@ -17,7 +17,6 @@ local locationZoomGeneration = 0
 local selectedLocation
 local MAP_PICKS = "Lifts"
 local MAP_GAINS = "Gains"
-local MAP_PURSE = "Average"
 local MAP_ITEMS = "Take"
 local MAP_LOCKBOXES = "Lockboxes cracked"
 local MIN_MAP_COORDINATE, MAX_MAP_COORDINATE = 0, 1
@@ -347,10 +346,9 @@ local function AddToAggregate(aggregate, location, x, y)
 end
 
 local function ShowOverallTake(row, count, title, countLabel)
-    local copper = tonumber(row.copper) or 0
     GameTooltip:AddLine(title, 0.9, 0.82, 0.45)
     GameTooltip:AddLine(("  " .. countLabel .. ": %d"):format(count), 1, 1, 1)
-    GameTooltip:AddLine(("  " .. MAP_PURSE .. ": %s"):format(ns.Coins(copper / count)), 1, 1, 1)
+    GameTooltip:AddLine("  " .. ns.ItemData.FormatEstimatedTake(row, count), 1, 1, 1)
     local items = ns.ItemData.GetTooltipItems(row, true)
     if #items > 0 then
         GameTooltip:AddLine("  " .. MAP_ITEMS .. ":", 0.9, 0.82, 0.45)
@@ -447,7 +445,7 @@ local function ShowLocationTooltip(pin)
     GameTooltip:AddLine(indent .. (countLabel .. ": %d"):format(picks), 1, 1, 1)
     GameTooltip:AddLine(indent .. (MAP_GAINS .. ": %s"):format(ns.Coins(copper)), 1, 1, 1)
     if picks > 0 then
-        GameTooltip:AddLine(indent .. (MAP_PURSE .. ": %s"):format(ns.Coins(copper / picks)), 1, 1, 1)
+        GameTooltip:AddLine(indent .. ns.ItemData.FormatEstimatedTake(location, picks), 1, 1, 1)
     end
 
     local items = ns.ItemData.GetTooltipItems(location, true)

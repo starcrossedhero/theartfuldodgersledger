@@ -18,37 +18,36 @@ local stale = true
 local elapsedSinceUpdate = 0
 local last = {}
 
--- Returns the name and the average copper across all locations, when known.
 local function Describe(subject)
     local entry = subject.entry
-    local name, copper, count = subject.boxName, 0, 0
+    local name, row, count = subject.boxName, nil, 0
     if name then
         for _, group in ipairs(Addon:GetContainerGroups()) do
             if group.world and group.name == name then
-                copper, count = group.copper, group.openings
+                row, count = group, group.openings
                 break
             end
         end
     else
         local mark = entry.npc and Addon.db.npcs[Addon.NpcKey(entry.npc, entry.diff)]
         name = ns.ResolveNPCName(entry.npc, mark and mark.name, entry.name)
-        if mark then copper, count = mark.copper, mark.picks end
+        if mark then row, count = mark, mark.picks end
     end
     count = tonumber(count) or 0
-    return name, count > 0 and (tonumber(copper) or 0) / count or nil
+    return name, count > 0 and ns.ItemData.FormatEstimatedTake(row, count) or nil
 end
 
 local function ShowTooltip(pin)
     GameTooltip:SetOwner(pin, "ANCHOR_LEFT")
     for index, subject in ipairs(pin.point.subjects) do
-        local name, average = Describe(subject)
+        local name, estimate = Describe(subject)
         if index == 1 then
             GameTooltip:SetText(name)
         else
             GameTooltip:AddLine(name)
         end
-        if average then
-            GameTooltip:AddLine(("Average: %s"):format(ns.Coins(average)), 1, 1, 1)
+        if estimate then
+            GameTooltip:AddLine(estimate, 1, 1, 1)
         end
     end
     GameTooltip:Show()

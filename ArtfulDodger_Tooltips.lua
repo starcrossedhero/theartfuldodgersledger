@@ -13,7 +13,6 @@ local TIP_LIKELY  = "Likely Mark"
 local TIP_NO      = "No Pockets"
 local TIP_REFRESH = "Robbed (Next paycheck: %s)"
 local TIP_PICKS   = "Lifts"
-local TIP_PURSE   = "Average"
 local TIP_ITEMS   = "Take"
 
 local function FormatRemaining(seconds)
@@ -116,8 +115,7 @@ local function OnUnitTooltip(tooltip, data)
         tooltip:AddLine(indent .. ("%s: %d"):format(TIP_PICKS, picks), 0.9, 0.82, 0.45)
     end
     if showAverage then
-        tooltip:AddLine(indent .. ("%s: %s")
-            :format(TIP_PURSE, ns.Coins((tonumber(row.copper) or 0) / picks)), 0.9, 0.82, 0.45)
+        tooltip:AddLine(indent .. ns.ItemData.FormatEstimatedTake(row, picks), 0.9, 0.82, 0.45)
     end
     if showItems then
         tooltip:AddLine(indent .. TIP_ITEMS .. ":", 0.9, 0.82, 0.45)
