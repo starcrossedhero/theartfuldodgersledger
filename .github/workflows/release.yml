@@ -4,8 +4,6 @@ on:
     branches:
       - main
   push:
-    branches:
-      - main
     tags:
       - 'v*'
 
@@ -14,6 +12,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    # Passed to later jobs so that re-running only a failed job still finds the artifact.
+    outputs:
+      artifact-name: TheArtfulDodgersLedger-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,10 +48,29 @@ jobs:
       - name: Download build artifact
         uses: actions/download-artifact@v4
         with:
-          name: TheArtfulDodgersLedger-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ needs.package.outputs.artifact-name }}
           path: dist
       - name: Upload Release
         uses: ncipollo/release-action@v1
         with:
           artifacts: 'dist/TheArtfulDodgersLedger.zip'
           prerelease: ${{ contains(github.ref, 'alpha') || contains(github.ref, 'beta') }}
+
+  curseforge:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [package, release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.package.outputs.artifact-name }}
+          path: dist
+      - name: Upload to CurseForge
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_PROJECT_ID: '833596'
+        run: bash .github/scripts/upload-curseforge.sh "$GITHUB_REF_NAME" dist/TheArtfulDodgersLedger.zip
