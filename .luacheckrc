@@ -34,6 +34,7 @@ read_globals = {
     "CreateVector2D",
     "Enum",
     "GameTooltip",
+    "GameTooltipText",
     "GetAddOnMemoryUsage",
     "GetBuildInfo",
     "GetCVar",

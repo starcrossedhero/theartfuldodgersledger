@@ -11,9 +11,10 @@ local UPDATE_INTERVAL = 0.05
 local MERGE_YARDS = 10
 local BUCKET_YARDS = 250
 
-local layer
+local layer, tooltip
 local pins = {}
-local buckets = {}
+local spots = {}
+local clustered = {}
 local stale = true
 local elapsedSinceUpdate = 0
 local last = {}
@@ -37,24 +38,30 @@ local function Describe(subject)
     return name, count > 0 and ns.ItemData.FormatEstimatedTake(row, count) or nil
 end
 
+-- A private tooltip, so shrinking its header line doesn't affect the game's tooltips.
+local function CreateTooltip()
+    tooltip = CreateFrame("GameTooltip", "ADLMinimapTooltip", UIParent, "GameTooltipTemplate")
+    _G.ADLMinimapTooltipTextLeft1:SetFontObject(GameTooltipText)
+end
+
 local function ShowTooltip(pin)
-    GameTooltip:SetOwner(pin, "ANCHOR_LEFT")
+    tooltip:SetOwner(pin, "ANCHOR_LEFT")
     for index, subject in ipairs(pin.point.subjects) do
         local name, estimate = Describe(subject)
         if index == 1 then
-            GameTooltip:SetText(name)
+            tooltip:SetText(name)
         else
-            GameTooltip:AddLine(name)
+            tooltip:AddLine(name)
         end
         if estimate then
-            GameTooltip:AddLine(estimate, 1, 1, 1)
+            tooltip:AddLine(estimate, 1, 1, 1)
         end
     end
-    GameTooltip:Show()
+    tooltip:Show()
 end
 
 local function HideTooltip(pin)
-    if GameTooltip:IsOwned(pin) then GameTooltip:Hide() end
+    if tooltip:IsOwned(pin) then tooltip:Hide() end
 end
 
 local function CreatePin()
@@ -95,9 +102,54 @@ local function MapGeometry(mapID)
     }
 end
 
+local function Cell(grid, row, column)
+    local cells = grid[row] or {}
+    grid[row] = cells
+    local cell = cells[column] or {}
+    cells[column] = cell
+    return cell
+end
+
+local function FindNear(grid, spot, row, column, separation)
+    for nearRow = row - 1, row + 1 do
+        for nearColumn = column - 1, column + 1 do
+            for _, point in ipairs(grid[nearRow] and grid[nearRow][nearColumn] or {}) do
+                local north, west = spot.north - point.north, spot.west - point.west
+                if north * north + west * west < separation * separation then return point end
+            end
+        end
+    end
+end
+
+-- Spots closer than `separation` share a pin, placed on the newest of them so pins never overlap.
+local function Cluster(list, separation)
+    local rows, grids = {}, {}
+    for _, spot in ipairs(list) do
+        local grid = grids[spot.kind] or {}
+        grids[spot.kind] = grid
+        local row, column = math.floor(spot.north / separation), math.floor(spot.west / separation)
+        local point = FindNear(grid, spot, row, column, separation)
+        if not point then
+            -- A new table, so an open tooltip notices when zooming regroups the pins.
+            point = { north = spot.north, west = spot.west, kind = spot.kind,
+                subjects = {}, seen = {} }
+            local cell = Cell(grid, row, column)
+            cell[#cell + 1] = point
+            local bucket = Cell(rows, math.floor(spot.north / BUCKET_YARDS),
+                math.floor(spot.west / BUCKET_YARDS))
+            bucket[#bucket + 1] = point
+        end
+        if not point.seen[spot.key] then
+            point.seen[spot.key] = true
+            point.subjects[#point.subjects + 1] = spot
+        end
+    end
+    return rows
+end
+
 local function Rebuild()
-    buckets = {}
-    local maps, merged = {}, {}
+    spots, clustered = {}, {}
+    local maps = {}
     -- Newest first, so a tooltip leads with the latest job.
     for index = #(Addon.db.recent or {}), 1, -1 do
         local entry = Addon:GetRecent(index)
@@ -108,21 +160,6 @@ local function Rebuild()
             local map = maps[mapID]
             if map then
                 local north, west = map.north + map.height * y, map.west + map.width * x
-                local key = ("%s:%d:%d:%d"):format(kind, map.instance,
-                    math.floor(north / MERGE_YARDS), math.floor(west / MERGE_YARDS))
-                local point = merged[key]
-                if not point then
-                    point = { north = north, west = west, kind = kind, subjects = {}, seen = {} }
-                    merged[key] = point
-                    local instance = buckets[map.instance] or {}
-                    buckets[map.instance] = instance
-                    local row = math.floor(north / BUCKET_YARDS)
-                    instance[row] = instance[row] or {}
-                    local column = math.floor(west / BUCKET_YARDS)
-                    local points = instance[row][column] or {}
-                    instance[row][column] = points
-                    points[#points + 1] = point
-                end
                 local boxName, subject
                 if kind == "recentLock" then
                     local container = Addon.db.containers[ns.ContainerKey(entry.worldObjectID, true)]
@@ -134,10 +171,10 @@ local function Rebuild()
                 else
                     subject = entry.npc and Addon.NpcKey(entry.npc, entry.diff) or "name:" .. tostring(entry.name)
                 end
-                if not point.seen[subject] then
-                    point.seen[subject] = true
-                    point.subjects[#point.subjects + 1] = { entry = entry, boxName = boxName }
-                end
+                local list = spots[map.instance] or {}
+                spots[map.instance] = list
+                list[#list + 1] = { north = north, west = west, kind = kind,
+                    entry = entry, boxName = boxName, key = subject }
             end
         end
     end
@@ -202,8 +239,16 @@ local function Update()
     last.halfWidth, last.halfHeight, last.square = halfWidth, halfHeight, square
 
     local used = 0
-    local rows = buckets[instance]
-    if rows and halfWidth > 0 and halfHeight > 0 then
+    if spots[instance] and halfWidth > 0 and halfHeight > 0 then
+        -- One pin width in yards at the current zoom.
+        local separation = math.max(MERGE_YARDS, PIN_SIZE * radius / math.min(halfWidth, halfHeight))
+        if clustered.instance ~= instance or clustered.separation ~= separation then
+            clustered.instance, clustered.separation = instance, separation
+            ns.Profiler:Measure("minimap clustering", function()
+                clustered.rows = Cluster(spots[instance], separation)
+            end)
+        end
+        local rows = clustered.rows
         local cos, sin = math.cos(facing), math.sin(facing)
         local limit = 1 - PIN_SIZE / 2 / math.min(halfWidth, halfHeight)
         -- A square minimap's corners reach farther than its view radius.
@@ -231,7 +276,7 @@ local function Update()
                         -- Pins are reused, so an open tooltip may now describe another point.
                         if pin.point ~= point then
                             pin.point = point
-                            if GameTooltip:IsOwned(pin) then ShowTooltip(pin) end
+                            if tooltip:IsOwned(pin) then ShowTooltip(pin) end
                         end
                     end
                 end
@@ -242,6 +287,7 @@ local function Update()
 end
 
 local function CreateLayer()
+    CreateTooltip()
     layer = CreateFrame("Frame", nil, Minimap)
     layer:SetAllPoints(Minimap)
     layer:SetScript("OnUpdate", function(_, elapsed)
@@ -261,7 +307,7 @@ function MinimapMarks:Refresh()
     stale = true
     if not Addon.db.settings.minimapMarks then
         if layer then layer:Hide() end
-        buckets = {}
+        spots, clustered = {}, {}
         return
     end
     if not IsSupported() then return end
