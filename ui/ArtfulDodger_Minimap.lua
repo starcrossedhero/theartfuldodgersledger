@@ -157,7 +157,7 @@ local function Rebuild()
             if map then
                 local north, west = map.north + map.height * y, map.west + map.width * x
                 local boxName, subject
-                if kind == "recentLock" then
+                if kind == ns.PinKinds.RecentLock then
                     boxName = Addon:GetWorldLockboxName(entry)
                     subject = boxName
                 else

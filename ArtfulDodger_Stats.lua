@@ -4,6 +4,7 @@ if not Addon then return end
 
 local Stats = {}
 ns.Stats = Stats
+local Views = ns.Views
 
 local session
 
@@ -114,7 +115,7 @@ end
 
 function Stats:GetFooterTotals(view, rows)
     local db = Addon.db
-    if view == "history" then
+    if view == Views.History then
         local items, copper = 0, 0
         for _, row in ipairs(rows) do
             items = items + (tonumber(row.items) or 0)
@@ -122,7 +123,7 @@ function Stats:GetFooterTotals(view, rows)
         end
         return { items = items, copper = copper }
     end
-    if view == "creatures" and rows then
+    if view == Views.Creatures and rows then
         local picks, copper, quantity = 0, 0, 0
         for _, row in ipairs(rows) do
             picks = picks + (tonumber(row.picks) or 0)
@@ -134,7 +135,7 @@ function Stats:GetFooterTotals(view, rows)
             avgCopper = picks > 0 and copper / picks or 0,
         }
     end
-    if view == "containers" then
+    if view == Views.Containers then
         local openings, copper, items = ContainerTotals(db)
         return {
             openings = openings, copper = copper, quantity = items,

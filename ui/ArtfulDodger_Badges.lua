@@ -12,6 +12,12 @@ local Badges = {}
 ns.Badges = Badges
 
 local PickpocketStates = ns.PickpocketStates
+local BadgePositions = ns.BadgePositions
+local BadgeLimits = ns.BadgeLimits
+-- Gap between an auto anchor and the badge.
+local AUTO_ANCHOR_GAP = 4
+-- A base offset plus the player's adjustment can reach twice the slider range.
+local MAX_TOTAL_OFFSET = BadgeLimits.MaxOffset * 2
 local TEXT  = { [PickpocketStates.Robbed] = ns.Voice.emptied }
 local COLOR = { [PickpocketStates.Robbed] = { 0.60, 0.60, 0.60 } }
 
@@ -76,8 +82,8 @@ local function IconFor(parent, anchor, point, relativePoint, x, y, configuredSiz
         ns.ApplyRoundMask(parent, icon)
         icons[parent] = icon
     end
-    local size = tonumber(configuredSize) or 16
-    size = math.max(8, math.min(32, size))
+    local size = tonumber(configuredSize) or BadgeLimits.DefaultIconSize
+    size = math.max(BadgeLimits.MinIconSize, math.min(BadgeLimits.MaxIconSize, size))
     icon:SetSize(size, size)
     icon:ClearAllPoints()
     icon:SetPoint(point, anchor, relativePoint, x, y)
@@ -106,7 +112,7 @@ local function CooldownFor(parent, icon)
         cooldown:SetAllPoints(icon)
         -- Masks don't clip the cooldown sweep, so it needs its own round texture.
         if cooldown.SetSwipeTexture then
-            cooldown:SetSwipeTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+            cooldown:SetSwipeTexture(ns.ROUND_MASK_TEXTURE)
             cooldown:SetSwipeColor(0, 0, 0, 0.8)
         end
         if cooldown.SetUseCircularEdge then
@@ -123,15 +129,15 @@ end
 local function BadgeAnchor(position, baseHorizontalOffset, horizontalAdjustment, verticalOffset)
     local horizontalOffset = (tonumber(baseHorizontalOffset) or 0)
         + (tonumber(horizontalAdjustment) or 0)
-    horizontalOffset = math.max(-64, math.min(64, horizontalOffset))
+    horizontalOffset = math.max(-MAX_TOTAL_OFFSET, math.min(MAX_TOTAL_OFFSET, horizontalOffset))
     verticalOffset = tonumber(verticalOffset) or 0
-    verticalOffset = math.max(-32, math.min(32, verticalOffset))
+    verticalOffset = math.max(-BadgeLimits.MaxOffset, math.min(BadgeLimits.MaxOffset, verticalOffset))
     local point, relativePoint
-    if position == "TOP" then
+    if position == BadgePositions.Top then
         point, relativePoint = "BOTTOM", "TOP"
-    elseif position == "BOTTOM" then
+    elseif position == BadgePositions.Bottom then
         point, relativePoint = "TOP", "BOTTOM"
-    elseif position == "LEFT" then
+    elseif position == BadgePositions.Left then
         point, relativePoint = "RIGHT", "LEFT"
     else
         point, relativePoint = "LEFT", "RIGHT"
@@ -183,10 +189,10 @@ local function SetBadge(parent, anchorParent, unit, enabledKey, positionKey, siz
     if not parent then return end
     if not settings or not settings[enabledKey] then Hide(parent); return end
     if not unit then Hide(parent); return end
-    local auto = settings[positionKey] == "AUTO"
+    local auto = settings[positionKey] == BadgePositions.Auto
     local anchor = auto and AutoAnchor(anchorParent, enabledKey == "nameplateBadge") or anchorParent
     local point, relativePoint, x, y = BadgeAnchor(
-        settings[positionKey], auto and 4 or settings[baseHorizontalOffsetKey],
+        settings[positionKey], auto and AUTO_ANCHOR_GAP or settings[baseHorizontalOffsetKey],
         settings[horizontalOffsetKey], settings[verticalOffsetKey])
     local state, remaining, duration, confirmed = GetState(unit)
     local border = borders[parent]
@@ -305,7 +311,7 @@ local pendingPlates = setmetatable({}, { __mode = "k" })
 
 local function SchedulePlateRefresh(parent)
     local settings = Addon.db and Addon.db.settings
-    if not settings or not settings.nameplateBadge or settings.nameplateBadgePosition ~= "AUTO"
+    if not settings or not settings.nameplateBadge or settings.nameplateBadgePosition ~= BadgePositions.Auto
         or pendingPlates[parent] then return end
     pendingPlates[parent] = true
     C_Timer.After(0, function()

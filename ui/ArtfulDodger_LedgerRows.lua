@@ -4,6 +4,7 @@ if not Addon then return end
 
 local LedgerRows = {}
 ns.LedgerRows = LedgerRows
+local Views = ns.Views
 
 local function ItemQuantity(counts)
     local total, distinct = 0, 0
@@ -205,7 +206,7 @@ end
 
 function LedgerRows.GetRows(view)
     local db, rows = Addon.db, {}
-    if view == "history" then
+    if view == Views.History then
         for index = 1, #db.recent do
             local entry = Addon:GetRecent(index)
             local mark = entry.npc and entry.diff ~= nil and db.npcs[Addon.NpcKey(entry.npc, entry.diff)]
@@ -225,7 +226,7 @@ function LedgerRows.GetRows(view)
                 copper = entry.copper or 0,
             }
         end
-    elseif view == "creatures" then
+    elseif view == Views.Creatures then
         for _, entry in pairs(db.npcs or {}) do
             local name = ns.ResolveNPCName(entry.npc, entry.name)
             if entry.npc and name ~= "Anonymous Citizen"
@@ -246,7 +247,7 @@ function LedgerRows.GetRows(view)
                 }
             end
         end
-    elseif view == "locations" then
+    elseif view == Views.Locations then
         for mapKey, zones in pairs(db.locations or {}) do
             if type(zones) == "table" then
                 for zoneKey, subzones in pairs(zones) do
@@ -276,7 +277,7 @@ function LedgerRows.GetRows(view)
             end
         end
     end
-    if view == "containers" then
+    if view == Views.Containers then
         for _, entry in ipairs(Addon:GetContainerGroups()) do
             local openings = tonumber(entry.openings) or 0
             local quantity, lootCount = ItemQuantity(entry.items)
@@ -295,7 +296,7 @@ function LedgerRows.GetRows(view)
             }
         end
     end
-    if view == "items" then
+    if view == Views.Items then
         local locationsByItem = ItemLocations(db.locations)
         local ratesByItem = ItemRates(db.npcs)
         for itemKey, entry in pairs(db.items or {}) do
@@ -454,7 +455,7 @@ end
 
 function LedgerRows.ParseSearch(rows, view, query)
     local result = { text = query, filters = {} }
-    if view ~= "history" and view ~= "creatures" then return result end
+    if view ~= Views.History and view ~= Views.Creatures then return result end
     local tokens = {}
     for token in query:gmatch("%S+") do tokens[#tokens + 1] = token end
     local text, index, difficultyOptions = {}, 1, nil

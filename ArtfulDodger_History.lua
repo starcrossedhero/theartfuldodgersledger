@@ -3,15 +3,16 @@ local Addon = ns.Addon
 if not Addon then return end
 
 local Readable = ns.Readable
-local ReadableNum = ns.ReadableNum
 local NpcKey = Addon.NpcKey
 local HistoryRecordTypes = ns.HistoryRecordTypes
 local HistoryOutcomes = ns.HistoryOutcomes
+local LocationKeys = ns.LocationKeys
+local PinKinds = ns.PinKinds
 
 ns.MARK_PIN_COLOR = { 0.35, 0.22, 0.05, 0.95 }
 
 function ns.PinIcon(kind)
-    if kind == "recentLock" or kind == "worldLock" then
+    if kind == PinKinds.RecentLock or kind == PinKinds.WorldLock then
         return "Interface\\Icons\\INV_Box_01"
     end
     return "Interface\\Icons\\INV_Misc_Coin_01"
@@ -20,23 +21,17 @@ end
 -- The kind of map pin a job earns, if any.
 function Addon:GetPinKind(entry)
     if entry.recordType == HistoryRecordTypes.Mark and entry.outcome == HistoryOutcomes.Picked then
-        return "recentPick"
+        return PinKinds.RecentPick
     end
     local worldObjectID = tonumber(entry.worldObjectID)
     if entry.recordType == HistoryRecordTypes.Lockbox and entry.outcome == HistoryOutcomes.LockboxOpened
         and worldObjectID and worldObjectID > 0 then
-        return "recentLock"
+        return PinKinds.RecentLock
     end
 end
 
 -- Aggregates retain lifetime totals; these baselines contain only non-additive
 -- details from legacy and expired records, not another copy of those totals.
-local function LocationKeys(entry)
-    return ReadableNum(entry.mapID) and entry.mapID or 0,
-        Readable(entry.zone) and entry.zone or "",
-        Readable(entry.subzone) and entry.subzone or ""
-end
-
 local function Location(locations, entry)
     local mapID, zone, subzone = LocationKeys(entry)
     local maps = locations and locations[mapID]

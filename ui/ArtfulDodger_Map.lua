@@ -15,10 +15,9 @@ local refreshGeneration = 0
 local mapShowHooked = false
 local locationZoomGeneration = 0
 local selectedLocation
-local MAP_PICKS = "Lifts"
-local MAP_GAINS = "Gains"
-local MAP_ITEMS = "Take"
-local MAP_LOCKBOXES = "Lockboxes cracked"
+local Labels = ns.Labels
+local PinKinds = ns.PinKinds
+local HeadingColor, MutedColor = ns.Colors.Heading, ns.Colors.Muted
 local MIN_MAP_COORDINATE, MAX_MAP_COORDINATE = 0, 1
 local MAX_MAP_ANCESTORS = 100
 local PIN_SIZE = 30
@@ -31,7 +30,7 @@ local MARK_LAYOUT_RINGS = 8
 local zoomWarningShown = false
 
 local function IsMarkPin(location)
-    return location and (location.kind == "recentPick" or location.kind == "recentLock")
+    return location and (location.kind == PinKinds.RecentPick or location.kind == PinKinds.RecentLock)
 end
 
 local function UpdateMapButtonTooltip(button)
@@ -305,7 +304,7 @@ end
 
 local function SameLocation(first, second)
     if first == second then return first ~= nil end
-    return first and second and first.kind == "worldLock" and second.kind == "worldLock"
+    return first and second and first.kind == PinKinds.WorldLock and second.kind == PinKinds.WorldLock
         and first.boxName == second.boxName and first.mapID == second.mapID
         and first.zone == second.zone and first.subzone == second.subzone
 end
@@ -346,12 +345,12 @@ local function AddToAggregate(aggregate, location, x, y)
 end
 
 local function ShowOverallTake(row, count, title, countLabel)
-    GameTooltip:AddLine(title, 0.9, 0.82, 0.45)
+    GameTooltip:AddLine(title, unpack(HeadingColor))
     GameTooltip:AddLine(("  " .. countLabel .. ": %d"):format(count), 1, 1, 1)
     GameTooltip:AddLine("  " .. ns.ItemData.FormatEstimatedTake(row, count), 1, 1, 1)
     local items = ns.ItemData.GetTooltipItems(row, true)
     if #items > 0 then
-        GameTooltip:AddLine("  " .. MAP_ITEMS .. ":", 0.9, 0.82, 0.45)
+        GameTooltip:AddLine("  " .. Labels.Take .. ":", unpack(HeadingColor))
         for _, item in ipairs(items) do
             ns.Tooltips.AddItemLine(GameTooltip, item, "    ")
         end
@@ -365,26 +364,26 @@ local function ShowMarkTooltip(pin)
     GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
     GameTooltip:SetText(ns.ResolveNPCName(entry.npc, mark and mark.name, entry.name))
     local place = entry.subzone or entry.zone
-    if place then GameTooltip:AddLine(place, 0.75, 0.75, 0.75) end
+    if place then GameTooltip:AddLine(place, unpack(MutedColor)) end
     if entry.diff and entry.diff > 0 then
         local difficulty = ns.LedgerRows.GetDifficultyName(entry.diff) or ("Difficulty " .. entry.diff)
-        GameTooltip:AddLine(difficulty, 0.75, 0.75, 0.75)
+        GameTooltip:AddLine(difficulty, unpack(MutedColor))
     end
     GameTooltip:AddLine(("Nearby recent lifts: %d"):format(location.picks), 1, 1, 1)
     if mark and (tonumber(mark.picks) or 0) > 0 then
-        ShowOverallTake(mark, tonumber(mark.picks), "Mark history (all locations):", MAP_PICKS)
+        ShowOverallTake(mark, tonumber(mark.picks), "Mark history (all locations):", Labels.Lifts)
     elseif not entry.npc then
-        GameTooltip:AddLine("Mark not identified", 0.75, 0.75, 0.75)
-        GameTooltip:AddLine(("Recorded " .. MAP_GAINS .. ": %s"):format(
+        GameTooltip:AddLine("Mark not identified", unpack(MutedColor))
+        GameTooltip:AddLine(("Recorded " .. Labels.Gains .. ": %s"):format(
             ns.Coins(tonumber(entry.copper) or 0)), 1, 1, 1)
     else
-        GameTooltip:AddLine("Mark statistics unavailable", 0.75, 0.75, 0.75)
+        GameTooltip:AddLine("Mark statistics unavailable", unpack(MutedColor))
     end
     if type(entry.sources) == "table" and #entry.sources > 1 then
-        GameTooltip:AddLine("This job includes multiple loot sources.", 0.75, 0.75, 0.75)
+        GameTooltip:AddLine("This job includes multiple loot sources.", unpack(MutedColor))
     end
     if type(entry.t) == "number" and entry.t > 0 then
-        GameTooltip:AddLine("Latest: " .. date("%m/%d %H:%M", entry.t), 0.75, 0.75, 0.75)
+        GameTooltip:AddLine("Latest: " .. date("%m/%d %H:%M", entry.t), unpack(MutedColor))
     end
     GameTooltip:Show()
 end
@@ -394,16 +393,16 @@ local function ShowMarkLockTooltip(pin)
     GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
     GameTooltip:SetText(location.boxName)
     local place = entry.subzone or entry.zone
-    if place then GameTooltip:AddLine(place, 0.75, 0.75, 0.75) end
+    if place then GameTooltip:AddLine(place, unpack(MutedColor)) end
     GameTooltip:AddLine(("Nearby recent lockboxes cracked: %d"):format(location.picks), 1, 1, 1)
     local group = Addon:GetWorldLockboxGroup(location.boxName)
     if group and (tonumber(group.openings) or 0) > 0 then
-        ShowOverallTake(group, tonumber(group.openings), "Lockbox history (all locations):", MAP_LOCKBOXES)
+        ShowOverallTake(group, tonumber(group.openings), "Lockbox history (all locations):", Labels.LockboxesCracked)
     else
-        GameTooltip:AddLine("Lockbox statistics unavailable", 0.75, 0.75, 0.75)
+        GameTooltip:AddLine("Lockbox statistics unavailable", unpack(MutedColor))
     end
     if type(entry.t) == "number" and entry.t > 0 then
-        GameTooltip:AddLine("Latest: " .. date("%m/%d %H:%M", entry.t), 0.75, 0.75, 0.75)
+        GameTooltip:AddLine("Latest: " .. date("%m/%d %H:%M", entry.t), unpack(MutedColor))
     end
     GameTooltip:Show()
 end
@@ -411,40 +410,40 @@ end
 local function ShowLocationTooltip(pin)
     local location = pin.location
     if not location then return end
-    if location.kind == "recentPick" then
+    if location.kind == PinKinds.RecentPick then
         ShowMarkTooltip(pin)
         return
-    elseif location.kind == "recentLock" then
+    elseif location.kind == PinKinds.RecentLock then
         ShowMarkLockTooltip(pin)
         return
     end
 
     GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
     GameTooltip:SetText(location.boxName or location.displayName or location.subzone or location.zone or "Known Haunt")
-    if location.kind == "worldLock" then
+    if location.kind == PinKinds.WorldLock then
         local place = location.subzone or location.zone
-        if place then GameTooltip:AddLine(place, 0.75, 0.75, 0.75) end
+        if place then GameTooltip:AddLine(place, unpack(MutedColor)) end
         if location.subzone and location.zone and location.subzone ~= location.zone then
-            GameTooltip:AddLine(location.zone, 0.75, 0.75, 0.75)
+            GameTooltip:AddLine(location.zone, unpack(MutedColor))
         end
     elseif location.zone and location.subzone and location.zone ~= location.subzone then
-        GameTooltip:AddLine(location.zone, 0.75, 0.75, 0.75)
+        GameTooltip:AddLine(location.zone, unpack(MutedColor))
     end
 
     local indent = "  "
-    local worldLock = location.kind == "worldLock"
+    local worldLock = location.kind == PinKinds.WorldLock
     local picks = tonumber(location.picks) or 0
     local copper = tonumber(location.copper) or 0
-    local countLabel = worldLock and MAP_LOCKBOXES or MAP_PICKS
+    local countLabel = worldLock and Labels.LockboxesCracked or Labels.Lifts
     GameTooltip:AddLine(indent .. (countLabel .. ": %d"):format(picks), 1, 1, 1)
-    GameTooltip:AddLine(indent .. (MAP_GAINS .. ": %s"):format(ns.Coins(copper)), 1, 1, 1)
+    GameTooltip:AddLine(indent .. (Labels.Gains .. ": %s"):format(ns.Coins(copper)), 1, 1, 1)
     if picks > 0 then
         GameTooltip:AddLine(indent .. ns.ItemData.FormatEstimatedTake(location, picks), 1, 1, 1)
     end
 
     local items = ns.ItemData.GetTooltipItems(location, true)
     if #items > 0 then
-        GameTooltip:AddLine(indent .. MAP_ITEMS .. ":", 0.9, 0.82, 0.45)
+        GameTooltip:AddLine(indent .. Labels.Take .. ":", unpack(HeadingColor))
         for _, item in ipairs(items) do
             ns.Tooltips.AddItemLine(GameTooltip, item, indent .. "  ")
         end
@@ -663,7 +662,7 @@ local function AddMarkPins(mapCanvas, targetMapID)
         local entry = Addon:GetRecent(index)
         local sourceMapID = tonumber(entry.mapID)
         local kind = Addon:GetPinKind(entry)
-        local isWorldLock = kind == "recentLock"
+        local isWorldLock = kind == PinKinds.RecentLock
         if kind and sourceMapID and sourceMapID > 0 then
             if projections[sourceMapID] == nil then
                 local left, right, top, bottom = MapProjection(sourceMapID, targetMapID)
@@ -714,6 +713,20 @@ local function AddMarkPins(mapCanvas, targetMapID)
     PlaceMarkPins(mapCanvas, locations, width, height)
 end
 
+local function PlacePin(mapCanvas, data, x, y)
+    local pin = mapCanvas:AcquirePin(PIN_TEMPLATE, data)
+    pin.locationX, pin.locationY = x, y
+    pin:SetPosition(x, y)
+    pin:Show()
+end
+
+local function PlaceAggregate(mapCanvas, aggregate)
+    aggregate.positionX = aggregate.weightedX / aggregate.positionSamples
+    aggregate.positionY = aggregate.weightedY / aggregate.positionSamples
+    aggregate.weightedX, aggregate.weightedY = nil, nil
+    PlacePin(mapCanvas, aggregate, aggregate.positionX, aggregate.positionY)
+end
+
 local function AddHauntPins(mapCanvas, targetMapID)
     local mapInfoCache, aggregates, worldAggregates = {}, {}, {}
     for mapKey, zones in pairs(Addon.db.locations or {}) do
@@ -743,10 +756,7 @@ local function AddHauntPins(mapCanvas, targetMapID)
                                         end
                                         AddToAggregate(aggregate, location, x, y)
                                     else
-                                        local pin = mapCanvas:AcquirePin(PIN_TEMPLATE, location)
-                                        pin.locationX, pin.locationY = x, y
-                                        pin:SetPosition(x, y)
-                                        pin:Show()
+                                        PlacePin(mapCanvas, location, x, y)
                                     end
                                 end
                             end
@@ -757,13 +767,7 @@ local function AddHauntPins(mapCanvas, targetMapID)
         end
     end
     for _, aggregate in pairs(aggregates) do
-        aggregate.positionX = aggregate.weightedX / aggregate.positionSamples
-        aggregate.positionY = aggregate.weightedY / aggregate.positionSamples
-        aggregate.weightedX, aggregate.weightedY = nil, nil
-        local pin = mapCanvas:AcquirePin(PIN_TEMPLATE, aggregate)
-        pin.locationX, pin.locationY = aggregate.positionX, aggregate.positionY
-        pin:SetPosition(aggregate.positionX, aggregate.positionY)
-        pin:Show()
+        PlaceAggregate(mapCanvas, aggregate)
     end
     for _, group in ipairs(Addon:GetContainerGroups()) do
         if group.world then
@@ -789,15 +793,12 @@ local function AddHauntPins(mapCanvas, targetMapID)
                                             local info = MapInfo(groupMapID, mapInfoCache)
                                             aggregate = NewLocationAggregate(groupMapID,
                                                 info and info.name or location.zone or tostring(groupMapID))
-                                            aggregate.kind, aggregate.boxName = "worldLock", group.name
+                                            aggregate.kind, aggregate.boxName = PinKinds.WorldLock, group.name
                                             byName[group.name] = aggregate
                                         end
                                         AddToAggregate(aggregate, location, x, y)
                                     else
-                                        local pin = mapCanvas:AcquirePin(PIN_TEMPLATE, location)
-                                        pin.locationX, pin.locationY = x, y
-                                        pin:SetPosition(x, y)
-                                        pin:Show()
+                                        PlacePin(mapCanvas, location, x, y)
                                     end
                                 end
                             end
@@ -809,13 +810,7 @@ local function AddHauntPins(mapCanvas, targetMapID)
     end
     for _, byName in pairs(worldAggregates) do
         for _, aggregate in pairs(byName) do
-            aggregate.positionX = aggregate.weightedX / aggregate.positionSamples
-            aggregate.positionY = aggregate.weightedY / aggregate.positionSamples
-            aggregate.weightedX, aggregate.weightedY = nil, nil
-            local pin = mapCanvas:AcquirePin(PIN_TEMPLATE, aggregate)
-            pin.locationX, pin.locationY = aggregate.positionX, aggregate.positionY
-            pin:SetPosition(aggregate.positionX, aggregate.positionY)
-            pin:Show()
+            PlaceAggregate(mapCanvas, aggregate)
         end
     end
 end
@@ -930,7 +925,7 @@ function Map:OpenLocation(mapID, subzone, positionX, positionY, location)
     self:Refresh()
 
     if positionX and ((type(subzone) == "string" and subzone ~= "")
-        or (location and location.kind == "worldLock")) then
+        or (location and location.kind == PinKinds.WorldLock)) then
         C_Timer.After(0, function()
             local worldMap = WorldMapFrame
             if generation ~= locationZoomGeneration or not worldMap or not worldMap:IsShown()
@@ -966,10 +961,10 @@ function Map:Debug()
         local count, markPins, recentLifts, recentLocks = 0, 0, 0, 0
         for pin in worldMap:EnumeratePinsByTemplate(PIN_TEMPLATE) do
             count = count + 1
-            if pin.location and pin.location.kind == "recentPick" then
+            if pin.location and pin.location.kind == PinKinds.RecentPick then
                 markPins = markPins + 1
                 recentLifts = recentLifts + pin.location.picks
-            elseif pin.location and pin.location.kind == "recentLock" then
+            elseif pin.location and pin.location.kind == PinKinds.RecentLock then
                 markPins = markPins + 1
                 recentLocks = recentLocks + pin.location.picks
             end

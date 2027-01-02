@@ -39,11 +39,11 @@ local function CreateCheckbox(parent, text, key, y)
 end
 
 local DIRECTIONS = {
-    { value = "AUTO", label = "Auto" },
-    { value = "TOP", label = "Top" },
-    { value = "BOTTOM", label = "Bottom" },
-    { value = "LEFT", label = "Left" },
-    { value = "RIGHT", label = "Right" },
+    { value = ns.BadgePositions.Auto, label = "Auto" },
+    { value = ns.BadgePositions.Top, label = "Top" },
+    { value = ns.BadgePositions.Bottom, label = "Bottom" },
+    { value = ns.BadgePositions.Left, label = "Left" },
+    { value = ns.BadgePositions.Right, label = "Right" },
 }
 local ZOOM_OPTIONS = { { value = 0, label = "Any zoom level" } }
 for count = 1, 10 do
@@ -195,17 +195,18 @@ function Options:Init()
     CreateLabel(content, "Display", "GameFontNormal",
         "TOPLEFT", content, "TOPLEFT", 28, -64)
 
+    local limits = ns.BadgeLimits
     local tooltipCheckbox = CreateCheckbox(content, "Show pickpocket status in unit tooltips", "tooltip", -86)
     local targetBadgeCheckbox = CreateCheckbox(content, "Show target frame pickpocket badge", "targetBadge", -116)
     local targetPosition, targetPositionLabel = CreateDropdown(content, "Badge anchor", "targetBadgePosition", DIRECTIONS, -146)
-    local targetIconSize = CreateSlider(content, "ADLTargetBadgeIconSizeSlider", "targetBadgeIconSize", "Badge size", 8, 32, -188)
-    local targetHorizontalOffset = CreateSlider(content, "ADLTargetBadgeHorizontalOffsetSlider", "targetBadgeHorizontalOffset", "Horizontal offset", -32, 32, -232)
-    local targetVerticalOffset = CreateSlider(content, "ADLTargetBadgeVerticalOffsetSlider", "targetBadgeVerticalOffset", "Vertical offset", -32, 32, -266)
+    local targetIconSize = CreateSlider(content, "ADLTargetBadgeIconSizeSlider", "targetBadgeIconSize", "Badge size", limits.MinIconSize, limits.MaxIconSize, -188)
+    local targetHorizontalOffset = CreateSlider(content, "ADLTargetBadgeHorizontalOffsetSlider", "targetBadgeHorizontalOffset", "Horizontal offset", -limits.MaxOffset, limits.MaxOffset, -232)
+    local targetVerticalOffset = CreateSlider(content, "ADLTargetBadgeVerticalOffsetSlider", "targetBadgeVerticalOffset", "Vertical offset", -limits.MaxOffset, limits.MaxOffset, -266)
     local nameplateBadgeCheckbox = CreateCheckbox(content, "Show nameplate pickpocket badges", "nameplateBadge", -314)
     local nameplatePosition, nameplatePositionLabel = CreateDropdown(content, "Badge anchor", "nameplateBadgePosition", DIRECTIONS, -344)
-    local nameplateIconSize = CreateSlider(content, "ADLNameplateBadgeIconSizeSlider", "nameplateBadgeIconSize", "Badge size", 8, 32, -386)
-    local nameplateHorizontalOffset = CreateSlider(content, "ADLNameplateBadgeHorizontalOffsetSlider", "nameplateBadgeHorizontalOffset", "Horizontal offset", -32, 32, -430)
-    local nameplateVerticalOffset = CreateSlider(content, "ADLNameplateBadgeVerticalOffsetSlider", "nameplateBadgeVerticalOffset", "Vertical offset", -32, 32, -464)
+    local nameplateIconSize = CreateSlider(content, "ADLNameplateBadgeIconSizeSlider", "nameplateBadgeIconSize", "Badge size", limits.MinIconSize, limits.MaxIconSize, -386)
+    local nameplateHorizontalOffset = CreateSlider(content, "ADLNameplateBadgeHorizontalOffsetSlider", "nameplateBadgeHorizontalOffset", "Horizontal offset", -limits.MaxOffset, limits.MaxOffset, -430)
+    local nameplateVerticalOffset = CreateSlider(content, "ADLNameplateBadgeVerticalOffsetSlider", "nameplateBadgeVerticalOffset", "Vertical offset", -limits.MaxOffset, limits.MaxOffset, -464)
     local copperCheckbox = CreateCheckbox(content, "Show expected pickpocket haul in unit tooltips", "tooltipCopper", -514)
     local itemsCheckbox = CreateCheckbox(content, "Show pickpocket loot and drop rates in unit tooltips", "tooltipItems", -544)
     local hauntPinsCheckbox = CreateCheckbox(content, "Show Haunt pins on the world map", "worldMapHaunts", -574)

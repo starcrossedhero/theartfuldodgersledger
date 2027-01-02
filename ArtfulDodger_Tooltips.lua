@@ -12,8 +12,9 @@ local TIP_YES     = "Known Mark"
 local TIP_LIKELY  = "Likely Mark"
 local TIP_NO      = "No Pockets"
 local TIP_REFRESH = "Robbed (Next paycheck: %s)"
-local TIP_PICKS   = "Lifts"
-local TIP_ITEMS   = "Take"
+local TIP_PICKS   = ns.Labels.Lifts
+local TIP_ITEMS   = ns.Labels.Take
+local HeadingColor = ns.Colors.Heading
 
 local function FormatRemaining(seconds)
     seconds = math.max(0, math.ceil(seconds))
@@ -112,13 +113,13 @@ local function OnUnitTooltip(tooltip, data)
     local showItems = #drops > 0
     local indent = statusShown and "  " or ""
     if showAverage or showItems then
-        tooltip:AddLine(indent .. ("%s: %d"):format(TIP_PICKS, picks), 0.9, 0.82, 0.45)
+        tooltip:AddLine(indent .. ("%s: %d"):format(TIP_PICKS, picks), unpack(HeadingColor))
     end
     if showAverage then
-        tooltip:AddLine(indent .. ns.ItemData.FormatEstimatedTake(row, picks), 0.9, 0.82, 0.45)
+        tooltip:AddLine(indent .. ns.ItemData.FormatEstimatedTake(row, picks), unpack(HeadingColor))
     end
     if showItems then
-        tooltip:AddLine(indent .. TIP_ITEMS .. ":", 0.9, 0.82, 0.45)
+        tooltip:AddLine(indent .. TIP_ITEMS .. ":", unpack(HeadingColor))
         for _, drop in ipairs(drops) do
             Tooltips.AddItemLine(tooltip, drop, indent .. "  ")
         end

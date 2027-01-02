@@ -12,17 +12,19 @@ end
 local UI = {}
 ns.UI = UI
 local LedgerTable = ns.LedgerTable
+local Views = ns.Views
+local Labels = ns.Labels
 local frame
-local activeView = "history"
+local activeView = Views.History
 local refreshPending = false
 local refreshGeneration = 0
 local DELETE_RECORDS = addonName .. "_DELETE_RECORDS"
 local sortState = {
-    history = { key = "time", ascending = false },
-    creatures = { key = "avgCopper", ascending = false },
-    locations = { key = "avgCopper", ascending = false },
-    items = { key = "count", ascending = false },
-    containers = { key = "openings", ascending = false },
+    [Views.History] = { key = "time", ascending = false },
+    [Views.Creatures] = { key = "avgCopper", ascending = false },
+    [Views.Locations] = { key = "avgCopper", ascending = false },
+    [Views.Items] = { key = "count", ascending = false },
+    [Views.Containers] = { key = "openings", ascending = false },
 }
 
 local TABLE_WIDTH = 840
@@ -136,7 +138,7 @@ local HISTORY_OUTCOME_LABELS = {
 }
 
 local COLUMNS = {
-    history = {
+    [Views.History] = {
                 { key = "time", label = "Time", width = 90, ascending = false,
           format = function(v) return type(v) == "number" and date("%m/%d %H:%M", v) or "" end },
                 { key = "name", label = "Mark", width = 160 },
@@ -145,31 +147,31 @@ local COLUMNS = {
                 { key = "outcome", label = "Outcome", width = 90,
                     format = function(v) return HISTORY_OUTCOME_LABELS[v] or tostring(v or "") end },
                 { key = "items", label = "Items", width = 60, ascending = false },
-                { key = "copper", label = "Gains", width = 120, ascending = false,
+                { key = "copper", label = Labels.Gains, width = 120, ascending = false,
           format = function(v) return ns.Coins(v or 0) end },
     },
-    creatures = {
+    [Views.Creatures] = {
                     { key = "name", label = "Mark", width = 150 },
-                    { key = "picks", label = "Lifts", width = 55, ascending = false },
-                    { key = "copper", label = "Gains", width = 90, ascending = false,
+                    { key = "picks", label = Labels.Lifts, width = 55, ascending = false },
+                    { key = "copper", label = Labels.Gains, width = 90, ascending = false,
           format = function(v) return ns.Coins(v or 0) end },
                     { key = "avgCopper", label = "Average", width = 90, ascending = false,
                 format = function(v) return ns.Coins(v or 0) end },
                     { key = "quantity", label = "Items", width = 55, ascending = false },
-                    { key = "loot", label = "Take", width = 300 },
+                    { key = "loot", label = Labels.Take, width = 300 },
     },
-    locations = {
+    [Views.Locations] = {
                     { key = "zone", label = "Haunt", width = 120 },
                     { key = "subzone", label = "Spot", width = 120 },
-                    { key = "picks", label = "Lifts", width = 55, ascending = false },
-                    { key = "copper", label = "Gains", width = 90, ascending = false,
+                    { key = "picks", label = Labels.Lifts, width = 55, ascending = false },
+                    { key = "copper", label = Labels.Gains, width = 90, ascending = false,
           format = function(v) return ns.Coins(v or 0) end },
                     { key = "avgCopper", label = "Average", width = 90, ascending = false,
                 format = function(v) return ns.Coins(v or 0) end },
                     { key = "quantity", label = "Items", width = 55, ascending = false },
-                    { key = "loot", label = "Take", width = 250 },
+                    { key = "loot", label = Labels.Take, width = 250 },
         },
-        items = {
+        [Views.Items] = {
             { key = "loot", label = "", width = 32 },
                 { key = "name", label = "Find", width = 190 },
                 { key = "count", label = "Items", width = 85, ascending = false },
@@ -182,15 +184,15 @@ local COLUMNS = {
                     format = function(v) return type(v) == "number" and v > 0 and date("%m/%d %H:%M", v) or "" end },
                 { key = "goodsLocations", label = "Locations", width = 250 },
     },
-        containers = {
+        [Views.Containers] = {
                 { key = "name", label = "Box", width = 180 },
                 { key = "openings", label = "Cracked", width = 70, ascending = false },
-                { key = "copper", label = "Gains", width = 100, ascending = false,
+                { key = "copper", label = Labels.Gains, width = 100, ascending = false,
                     format = function(v) return ns.Coins(v or 0) end },
                 { key = "avgCopper", label = "Average", width = 100, ascending = false,
                     format = function(v) return ns.Coins(v or 0) end },
                 { key = "quantity", label = "Items", width = 55, ascending = false },
-                { key = "loot", label = "Take", width = 260 },
+                { key = "loot", label = Labels.Take, width = 260 },
                 { key = "goodsLocations", label = "Locations", width = 250 },
         },
 }
@@ -208,7 +210,7 @@ local function SortClick(view, key, ascending)
             state.key = key
             state.ascending = ascending ~= false
         end
-        if view == "history" then
+        if view == Views.History then
             frame.scroll:SetVerticalScroll(0)
         end
         UI:RefreshTable()
@@ -270,7 +272,7 @@ function UI:UpdateTakeActions()
         end
     end
     if frame.historyAnchor and not Addon:IsRecent(frame.historyAnchor) then frame.historyAnchor = nil end
-    local selected = activeView == "history" and count > 0
+    local selected = activeView == Views.History and count > 0
     local showBulk = selected and unconfirmed > 0
     frame.deleteRecords:SetShown(selected)
     frame.confirmRecords:SetShown(showBulk)
@@ -355,7 +357,7 @@ function UI:Create()
     seal:SetPoint("TOPLEFT", 14, -8)
     seal:SetTexture(LEDGER_ICON)
     local sealMask = f:CreateMaskTexture()
-    sealMask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+    sealMask:SetTexture(ns.ROUND_MASK_TEXTURE)
     sealMask:SetAllPoints(seal)
     seal:AddMaskTexture(sealMask)
     local sealBorder = f:CreateTexture(nil, "BORDER")
@@ -363,7 +365,7 @@ function UI:Create()
     sealBorder:SetPoint("CENTER", seal)
     sealBorder:SetColorTexture(0.72, 0.60, 0.40, 1)
     local sealBorderMask = f:CreateMaskTexture()
-    sealBorderMask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+    sealBorderMask:SetTexture(ns.ROUND_MASK_TEXTURE)
     sealBorderMask:SetAllPoints(sealBorder)
     sealBorder:AddMaskTexture(sealBorderMask)
     local rogueMark = f:CreateTexture(nil, "OVERLAY")
@@ -400,7 +402,7 @@ function UI:Create()
     clear:SetScript("OnClick", function() search:SetText(""); search:ClearFocus() end)
     clear:Hide()
     search:SetScript("OnEnter", function(self)
-        if activeView ~= "history" and activeView ~= "creatures" then return end
+        if activeView ~= Views.History and activeView ~= Views.Creatures then return end
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
         GameTooltip:SetText("Search")
         GameTooltip:AddLine("Filter marks with class:rare elite or diff:heroic.", 1, 1, 1, true)
@@ -421,7 +423,7 @@ function UI:Create()
         f.searchGeneration = (f.searchGeneration or 0) + 1
         local generation = f.searchGeneration
         C_Timer.After(0.15, function()
-            if generation == f.searchGeneration and frame == f and f:IsShown() and activeView ~= "report" then
+            if generation == f.searchGeneration and frame == f and f:IsShown() and activeView ~= Views.Report then
                 UI:RefreshTable()
             end
         end)
@@ -465,14 +467,14 @@ function UI:Create()
 
     f.tabs = {}
     local tabSpecs = {
-        { id = "history", text = "The Take", width = 88, icon = LEDGER_ICON },
-        { id = "creatures", text = "Marks", width = 96, icon = "Interface\\Icons\\Ability_Stealth" },
-        { id = "locations", text = "Haunts", width = 96, icon = "Interface\\Icons\\INV_Misc_Map_01",
+        { id = Views.History, text = "The Take", width = 88, icon = LEDGER_ICON },
+        { id = Views.Creatures, text = "Marks", width = 96, icon = "Interface\\Icons\\Ability_Stealth" },
+        { id = Views.Locations, text = "Haunts", width = 96, icon = "Interface\\Icons\\INV_Misc_Map_01",
             atlas = "Waypoint-MapPin-Untracked" },
-        { id = "items", text = "Goods", width = 76, icon = "Interface\\Icons\\INV_Jewelry_TrinketPVP_01" },
-        { id = "containers", text = "Lockboxes", width = 102, icon = "Interface\\Buttons\\LockButton-Locked-Up",
+        { id = Views.Items, text = "Goods", width = 76, icon = "Interface\\Icons\\INV_Jewelry_TrinketPVP_01" },
+        { id = Views.Containers, text = "Lockboxes", width = 102, icon = "Interface\\Buttons\\LockButton-Locked-Up",
             texCoord = { 0.1875, 0.78125, 0.21875, 0.78125 } },
-        { id = "report", text = "Chronicle", width = 78, icon = "Interface\\Icons\\INV_Inscription_Tradeskill01" },
+        { id = Views.Report, text = "Chronicle", width = 78, icon = "Interface\\Icons\\INV_Inscription_Tradeskill01" },
     }
     local tabX = 14
     local textureAPI = _G.C_Texture
@@ -630,7 +632,7 @@ function UI:Create()
     f:SetScript("OnSizeChanged", function(self, width)
         self.tableSummary:SetWidth(math.max(100, width - 180))
         UpdatePaperTexture(self)
-        if frame == self and self.initialized and activeView ~= "report" then
+        if frame == self and self.initialized and activeView ~= Views.Report then
             if self.resizing then
                 if width ~= self.resizeWidth then
                     self.resizeWidth = width
@@ -687,7 +689,7 @@ function UI:Create()
     stampBorder:SetPoint("BOTTOMRIGHT", -10, 10)
     stampBorder:SetColorTexture(0.62, 0.29, 0.18, 0.34)
     local stampBorderMask = f.reportScroll:CreateMaskTexture()
-    stampBorderMask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+    stampBorderMask:SetTexture(ns.ROUND_MASK_TEXTURE)
     stampBorderMask:SetAllPoints(stampBorder)
     stampBorder:AddMaskTexture(stampBorderMask)
     local stamp = f.reportScroll:CreateTexture(nil, "BACKGROUND")
@@ -697,7 +699,7 @@ function UI:Create()
     stamp:SetDesaturated(true)
     stamp:SetVertexColor(0.72, 0.42, 0.29, 0.4)
     local stampMask = f.reportScroll:CreateMaskTexture()
-    stampMask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+    stampMask:SetTexture(ns.ROUND_MASK_TEXTURE)
     stampMask:SetAllPoints(stamp)
     stamp:AddMaskTexture(stampMask)
     f.editBox = CreateFrame("EditBox", nil, f.reportScroll)
@@ -716,7 +718,7 @@ function UI:Create()
     copy:SetText("Copy Report")
     f.copyButton = copy
     copy:SetScript("OnClick", function()
-        if not f.diagnosticText then UI:SetView("report") end
+        if not f.diagnosticText then UI:SetView(Views.Report) end
         f.editBox:SetFocus(); f.editBox:HighlightText()
         if not f.diagnosticText then print(Addon.prefix .. "selected - press Ctrl+C") end
     end)
@@ -754,7 +756,7 @@ function UI:Refresh()
         frame.initialized = true
         self:SetView(activeView)
     end
-    if activeView == "report" then
+    if activeView == Views.Report then
         frame.reportInfo:SetText(ns.Stats:GetReportMetadata())
         frame.editBox:SetText(table.concat(ns.Stats:BuildReport(), "\n"))
         frame.editBox:SetCursorPosition(0)
@@ -776,7 +778,7 @@ function UI:SetView(view)
     frame.tableSummary:SetWidth(math.max(100, frame:GetWidth() - 180))
     frame.diagnosticText = false
     frame.copyButton:SetText("Copy Report")
-    local isReport = view == "report"
+    local isReport = view == Views.Report
     frame.copyButton:SetShown(isReport)
     if isReport then
         frame.search:ClearFocus()
@@ -827,7 +829,7 @@ end
 
 function UI:ShowText(text)
     frame = frame or self:Create()
-    self:SetView("report")
+    self:SetView(Views.Report)
     frame.diagnosticText = true
     frame.editBox:SetFont(ChatFontNormal:GetFont())
     frame.copyButton:SetText("Select Text")

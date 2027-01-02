@@ -5,6 +5,9 @@ local Addon = ns.Addon
 local LedgerTable = {}
 ns.LedgerTable = LedgerTable
 local LedgerRows = ns.LedgerRows
+local Views = ns.Views
+local Labels = ns.Labels
+local HeadingColor = ns.Colors.Heading
 
 local ROW_HEIGHT = 24
 local MAX_COLUMNS = 8
@@ -16,11 +19,11 @@ local CLASSIFICATION_ICONS = {
     rareelite = { atlas = "nameplates-icon-elite-silver", label = "Rare Elite" },
 }
 local FOOTER_COLUMNS = {
-    history = { items = "items", copper = "copper" },
-    creatures = { picks = "picks", copper = "copper", avgCopper = "avgCopper", quantity = "quantity" },
-    locations = { picks = "picks", copper = "copper", avgCopper = "avgCopper", quantity = "quantity" },
-    items = { count = "count" },
-    containers = { openings = "openings", copper = "copper", avgCopper = "avgCopper", quantity = "quantity" },
+    [Views.History] = { items = "items", copper = "copper" },
+    [Views.Creatures] = { picks = "picks", copper = "copper", avgCopper = "avgCopper", quantity = "quantity" },
+    [Views.Locations] = { picks = "picks", copper = "copper", avgCopper = "avgCopper", quantity = "quantity" },
+    [Views.Items] = { count = "count" },
+    [Views.Containers] = { openings = "openings", copper = "copper", avgCopper = "avgCopper", quantity = "quantity" },
 }
 local expandedLoot = setmetatable({}, { __mode = "k" })
 local attributionDialog
@@ -157,7 +160,7 @@ local function ShowLootTooltip(button, loaded)
     if button.hasDetails then
         local estimate = button.approximate and " (estimated)" or ""
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine("Take", 0.9, 0.82, 0.45)
+        GameTooltip:AddLine(Labels.Take, unpack(HeadingColor))
         local average = button.averageQuantity
             and ("%.1f%s"):format(button.averageQuantity, estimate) or "--"
         local rate = button.dropRate and ("%.1f%%%s"):format(button.dropRate, estimate) or "--"
@@ -258,21 +261,21 @@ local function ShowGoodsLocationTooltip(button)
         GameTooltip:AddLine(" ")
         local summary = LedgerRows.GetLocationSummary(boxLocation)
         local indent = "  "
-        GameTooltip:AddLine(indent .. ("Lockboxes cracked: %d"):format(summary.picks), 1, 1, 1)
-        GameTooltip:AddLine(indent .. ("Gains: %s"):format(ns.Coins(summary.copper)), 1, 1, 1)
+        GameTooltip:AddLine(indent .. (Labels.LockboxesCracked .. ": %d"):format(summary.picks), 1, 1, 1)
+        GameTooltip:AddLine(indent .. (Labels.Gains .. ": %s"):format(ns.Coins(summary.copper)), 1, 1, 1)
         if summary.picks > 0 then
             GameTooltip:AddLine(indent .. ns.ItemData.FormatEstimatedTake(boxLocation, summary.picks),
                 1, 1, 1)
         end
         if #summary.items > 0 then
-            GameTooltip:AddLine(indent .. "Take:", 0.9, 0.82, 0.45)
+            GameTooltip:AddLine(indent .. Labels.Take .. ":", unpack(HeadingColor))
             for index = 1, math.min(3, #summary.items) do
                 ns.Tooltips.AddItemLine(GameTooltip, summary.items[index], indent .. "  ")
             end
         end
     else
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine("Top marks (overall odds by difficulty)", 0.9, 0.82, 0.45)
+        GameTooltip:AddLine("Top marks (overall odds by difficulty)", unpack(HeadingColor))
         local marks = LedgerRows.GetLocationMarks(location)
         for _, mark in ipairs(marks) do
             local estimate = mark.approximate and " (estimated)" or ""
@@ -679,19 +682,19 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
         end
 
         local expanded, perLine, overflow, rowHeight = RowLayout(data, lootColumn, widths,
-            activeView == "containers")
+            activeView == Views.Containers)
         local rowTop = rowOffset
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", frame.tableContent, "TOPLEFT", 0, -rowOffset)
         row:SetPoint("TOPRIGHT", frame.tableContent, "TOPRIGHT", 0, -rowOffset)
         row:SetHeight(rowHeight)
         rowOffset = rowOffset + rowHeight
-        row.mapID = activeView == "locations" and tonumber(data.mapID) or nil
-        row.subzone = activeView == "locations" and data.subzone or nil
-        row.positionX = activeView == "locations" and data.positionX or nil
-        row.positionY = activeView == "locations" and data.positionY or nil
-        row.location = activeView == "locations" and data.lootKey or nil
-        row.historyEntry = activeView == "history" and data.historyEntry or nil
+        row.mapID = activeView == Views.Locations and tonumber(data.mapID) or nil
+        row.subzone = activeView == Views.Locations and data.subzone or nil
+        row.positionX = activeView == Views.Locations and data.positionX or nil
+        row.positionY = activeView == Views.Locations and data.positionY or nil
+        row.location = activeView == Views.Locations and data.lootKey or nil
+        row.historyEntry = activeView == Views.History and data.historyEntry or nil
         row.historyIndex = row.historyEntry and rowIndex or nil
         if row.historyEntry and frame.historySelection[row.historyEntry] then
             row.bg:SetColorTexture(0.46, 0.33, 0.14, 0.55)
@@ -722,13 +725,13 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
             else
                 cell:SetWidth(widths[columnIndex] - 12)
             end
-            local limit = not expanded and (activeView == "items" and 1 or perLine) or nil
+            local limit = not expanded and (activeView == Views.Items and 1 or perLine) or nil
             local value = column.key == "loot" and LedgerRows.GetLoot(data, limit) or data[column.key]
             if column.key == "loot" then
                 cell:SetText("")
                 renderedLoot = true
-                RenderLoot(row, value, rowX + 7, activeView == "items", expanded, perLine,
-                    activeView == "containers" and "openings" or "lifts", frame.matchQuery,
+                RenderLoot(row, value, rowX + 7, activeView == Views.Items, expanded, perLine,
+                    activeView == Views.Containers and "openings" or "lifts", frame.matchQuery,
                     rowTop, viewportTop, viewportBottom)
             elseif column.key == "goodsLocations" then
                 local label = not data.locations and "Not tracked"
@@ -748,11 +751,11 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
                 end
             else
                 cell:SetText(HighlightText(column.format and column.format(value, data) or value, frame.matchQuery))
-                if (activeView == "creatures" or activeView == "history") and column.key == "name" then
+                if (activeView == Views.Creatures or activeView == Views.History) and column.key == "name" then
                     local classification = data.classification
                     local icon = ns.Readable(classification) and CLASSIFICATION_ICONS[classification]
                     local hasDifficulty = data.diff ~= nil and data.diff ~= 0
-                    local hasAttribution = activeView == "history" and data.attributionEntry
+                    local hasAttribution = activeView == Views.History and data.attributionEntry
                     if icon or hasDifficulty or hasAttribution then
                         local indicators = (icon or hasDifficulty) and 1 or 0
                         if hasAttribution then indicators = indicators + 1 end
@@ -783,11 +786,11 @@ local function RenderRows(frame, activeView, columns, widths, lootColumn, rows, 
                 end
             end
             if overflow and (column.key == "goodsLocations"
-                or (column.key == "loot" and activeView ~= "items" and activeView ~= "containers")) then
+                or (column.key == "loot" and activeView ~= Views.Items and activeView ~= Views.Containers)) then
                 row.expand.lootKey = data.locationKey or data.expansionKey or data.lootKey
                 row.expand.searchChildMatch = frame.matchQuery ~= "" and data.searchChildMatch
                 row.expand.expanded = expanded
-                row.expand.contentLabel = activeView == "containers" and "items and locations"
+                row.expand.contentLabel = activeView == Views.Containers and "items and locations"
                     or (column.key == "goodsLocations" and "locations" or "items")
                 row.expand:ClearAllPoints()
                 row.expand:SetPoint("RIGHT", row, "TOPRIGHT", -4, -ROW_HEIGHT / 2)
@@ -851,7 +854,7 @@ local function SetRender(frame, render)
     render.offsets = { 0 }
     for _, row in ipairs(render.rows) do
         local _, _, _, height = RowLayout(row, render.lootColumn, render.widths,
-            render.view == "containers")
+            render.view == Views.Containers)
         render.offsets[#render.offsets + 1] = render.offsets[#render.offsets] + height
     end
     frame.tableContent:SetHeight(math.max(1, render.offsets[#render.offsets]))
@@ -864,7 +867,7 @@ local function SetRender(frame, render)
 end
 
 function LedgerTable.Refresh(frame, activeView, columns, sort)
-    if not frame or activeView == "report" then return end
+    if not frame or activeView == Views.Report then return end
     ClearVisibleLoot(frame.tableRender)
     frame.tableRender = nil
 
@@ -880,7 +883,7 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
     local cached = frame.rowCache[activeView]
     if not cached then
         cached = { rows = LedgerRows.GetRows(activeView) }
-        if activeView == "history" then
+        if activeView == Views.History then
             cached.footerTotals = ns.Stats:GetFooterTotals(activeView, cached.rows)
         end
         frame.rowCache[activeView] = cached
@@ -902,7 +905,7 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
     local widths, totalWidth, lootColumn = {}, 0, nil
     for index, column in ipairs(columns) do
         widths[index] = column.width
-        if activeView == "containers" and column.key == "loot" then
+        if activeView == Views.Containers and column.key == "loot" then
             local maxItems = 0
             for _, row in ipairs(rows) do maxItems = math.max(maxItems, row.lootCount) end
             local label = frame.headerButtons[activeView][index]:GetFontString()
@@ -914,8 +917,8 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
             frame.lootMeasure:SetText(FooterText(column, footerTotals, cellKey))
             widths[index] = math.max(widths[index], math.ceil(frame.lootMeasure:GetStringWidth()) + 12)
         end
-        if (column.key == "loot" and activeView ~= "items")
-            or (column.key == "goodsLocations" and activeView ~= "containers") then
+        if (column.key == "loot" and activeView ~= Views.Items)
+            or (column.key == "goodsLocations" and activeView ~= Views.Containers) then
             lootColumn = index
         end
     end
@@ -924,7 +927,8 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
     local viewportWidth = math.max(1, frame:GetWidth() - 48)
     if totalWidth < viewportWidth then
         local extra = viewportWidth - totalWidth
-        local fixedColumn = activeView == "items" and 1 or (activeView == "containers" and lootColumn or nil)
+        local fixedColumn = activeView == Views.Items and 1
+            or (activeView == Views.Containers and lootColumn or nil)
         local weight = totalWidth - (fixedColumn and widths[fixedColumn] or 0)
         local allocated = 0
         for index = 1, #columns do
@@ -969,13 +973,13 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
     if lootColumn == #columns then
         widths[lootColumn] = widths[lootColumn] + frame.tableContent:GetWidth() - totalWidth
     end
-    if activeView == "history" then
+    if activeView == Views.History then
         frame.tableSummary:SetText("Recent jobs, including attempts with no take")
-    elseif activeView == "creatures" then
+    elseif activeView == Views.Creatures then
         frame.tableSummary:SetText("Marks whose pockets were lifted, with their haul and possible take")
-    elseif activeView == "locations" then
+    elseif activeView == Views.Locations then
         frame.tableSummary:SetText("Click a Haunt to reveal it on the map")
-    elseif activeView == "items" then
+    elseif activeView == Views.Items then
         local description = "Odds use recorded lifts from marks known to drop each good"
         for _, item in ipairs(allRows) do
             if item.dropRateApproximate then
@@ -984,7 +988,7 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
             end
         end
         frame.tableSummary:SetText(description)
-    elseif activeView == "containers" then
+    elseif activeView == Views.Containers then
         frame.tableSummary:SetText("Lockboxes cracked, with their gains and possible take")
     end
     if search.error then
@@ -992,15 +996,15 @@ function LedgerTable.Refresh(frame, activeView, columns, sort)
         frame.empty:SetText("No matching records")
     elseif frame.searchQuery ~= "" then
         local totalsLabel = #search.filters == 0 and "Totals include all records."
-            or (activeView == "creatures" and "Totals: matching identified marks."
+            or (activeView == Views.Creatures and "Totals: matching identified marks."
                 or "Totals: matching recent jobs.")
         frame.tableSummary:SetText(("%d of %d rows match. %s"):format(#rows, #allRows, totalsLabel))
         frame.empty:SetText("No matching records")
-    elseif activeView == "creatures" then
+    elseif activeView == Views.Creatures then
         frame.empty:SetText("No pockets lifted from these marks yet")
-    elseif activeView == "items" then
+    elseif activeView == Views.Items then
         frame.empty:SetText("No goods recorded yet")
-    elseif activeView == "containers" then
+    elseif activeView == Views.Containers then
         frame.empty:SetText("No lockboxes cracked yet")
     else
         frame.empty:SetText("Nothing recorded yet")

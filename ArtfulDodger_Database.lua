@@ -68,24 +68,34 @@ local function MigrateDatabase(db)
     end
 end
 
+-- Used for any setting a profile doesn't have yet.
+local function DefaultSettings()
+    local size, position = ns.BadgeLimits.DefaultIconSize, ns.BadgePositions.Auto
+    return {
+        debug = false,
+        tooltip = true, tooltipCopper = true, tooltipItems = true,
+        -- Off for existing profiles; NewDB turns these on for new ones.
+        worldMapHaunts = false, worldMapMarks = false,
+        worldMapHauntZoom = 2, worldMapMarkZoom = 2,
+        minimapMarks = true,
+        lockboxOpener = true, lockboxOpenerPosition = { x = 0, y = 0 },
+        targetBadge = true, nameplateBadge = true,
+        allCreatureTypes = false,
+        targetBadgePosition = position, nameplateBadgePosition = position,
+        targetBadgeIconSize = size, targetBadgePadding = -20,
+        nameplateBadgeIconSize = size, nameplateBadgePadding = -5,
+        targetBadgeHorizontalOffset = 0, nameplateBadgeHorizontalOffset = 0,
+        targetBadgeVerticalOffset = 0, nameplateBadgeVerticalOffset = 0,
+    }
+end
+
 local function NewDB()
+    local settings = DefaultSettings()
+    settings.worldMapHaunts, settings.worldMapMarks = true, true
     return {
         version  = DB_VERSION,
         build    = ClientCompatibility.buildNumber,
-        settings = {
-            debug = false,
-            tooltip = true, tooltipCopper = true, tooltipItems = true, worldMapHaunts = true, worldMapMarks = true,
-            worldMapHauntZoom = 2, worldMapMarkZoom = 2,
-            minimapMarks = true,
-            lockboxOpener = true, lockboxOpenerPosition = { x = 0, y = 0 },
-            targetBadge = true, nameplateBadge = true,
-            allCreatureTypes = false,
-            targetBadgePosition = "AUTO", nameplateBadgePosition = "AUTO",
-            targetBadgeIconSize = 16, targetBadgePadding = -20,
-            nameplateBadgeIconSize = 16, nameplateBadgePadding = -5,
-            targetBadgeHorizontalOffset = 0, nameplateBadgeHorizontalOffset = 0,
-            targetBadgeVerticalOffset = 0, nameplateBadgeVerticalOffset = 0,
-        },
+        settings = settings,
         totals   = { casts = 0, picks = 0, already = 0, pocketless = 0, copper = 0 },
         npcs     = {},   -- ["<npcID>:<difficulty>"] = row
         locations = {},  -- [mapID][zone][subzone] = aggregate
@@ -132,38 +142,18 @@ end
 function Addon:InitializeSettings()
     self.db.settings = self.db.settings or {}
     local settings = self.db.settings
-    if settings.debug == nil then settings.debug = false end
-    if settings.tooltip == nil then settings.tooltip = true end
-    if settings.allCreatureTypes == nil then settings.allCreatureTypes = false end
-    if settings.lockboxOpener == nil then settings.lockboxOpener = true end
+    local defaults = DefaultSettings()
+    for key, value in pairs(defaults) do
+        if settings[key] == nil then settings[key] = value end
+    end
     if type(settings.lockboxOpenerPosition) ~= "table" then
-        settings.lockboxOpenerPosition = { x = 0, y = 0 }
+        settings.lockboxOpenerPosition = defaults.lockboxOpenerPosition
     end
-    if type(settings.lockboxOpenerPosition.x) ~= "number" then
-        settings.lockboxOpenerPosition.x = 0
+    for axis, value in pairs(defaults.lockboxOpenerPosition) do
+        if type(settings.lockboxOpenerPosition[axis]) ~= "number" then
+            settings.lockboxOpenerPosition[axis] = value
+        end
     end
-    if type(settings.lockboxOpenerPosition.y) ~= "number" then
-        settings.lockboxOpenerPosition.y = 0
-    end
-    if settings.targetBadge == nil then settings.targetBadge = true end
-    if settings.nameplateBadge == nil then settings.nameplateBadge = true end
-    if settings.targetBadgePosition == nil then settings.targetBadgePosition = "AUTO" end
-    if settings.nameplateBadgePosition == nil then settings.nameplateBadgePosition = "AUTO" end
-    if settings.targetBadgeIconSize == nil then settings.targetBadgeIconSize = 16 end
-    if settings.targetBadgePadding == nil then settings.targetBadgePadding = -20 end
-    if settings.nameplateBadgeIconSize == nil then settings.nameplateBadgeIconSize = 16 end
-    if settings.nameplateBadgePadding == nil then settings.nameplateBadgePadding = -5 end
-    if settings.targetBadgeHorizontalOffset == nil then settings.targetBadgeHorizontalOffset = 0 end
-    if settings.nameplateBadgeHorizontalOffset == nil then settings.nameplateBadgeHorizontalOffset = 0 end
-    if settings.tooltipCopper == nil then settings.tooltipCopper = true end
-    if settings.tooltipItems == nil then settings.tooltipItems = true end
-    if settings.targetBadgeVerticalOffset == nil then settings.targetBadgeVerticalOffset = 0 end
-    if settings.nameplateBadgeVerticalOffset == nil then settings.nameplateBadgeVerticalOffset = 0 end
-    if settings.worldMapHaunts == nil then settings.worldMapHaunts = false end
-    if settings.worldMapMarks == nil then settings.worldMapMarks = false end
-    if settings.worldMapHauntZoom == nil then settings.worldMapHauntZoom = 2 end
-    if settings.worldMapMarkZoom == nil then settings.worldMapMarkZoom = 2 end
-    if settings.minimapMarks == nil then settings.minimapMarks = true end
 end
 
 function Addon:InitializeDatabase()

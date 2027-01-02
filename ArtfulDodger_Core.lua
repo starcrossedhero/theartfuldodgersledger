@@ -20,6 +20,16 @@ Addon.prefix = Addon.isDev and "|cffff9900ADL DEV|r " or "|cff69ccf0ADL|r "
 ns.HistoryRecordTypes = { Mark = "mark", Lockbox = "lockbox" }
 ns.HistoryOutcomes = { Picked = "picked", NoPockets = "no_pockets", LockboxOpened = "lockbox_opened" }
 ns.PickpocketStates = { Robbed = "robbed", Pocketless = "pocketless", Cooldown = "cooldown", Likely = "likely" }
+ns.PinKinds = { RecentPick = "recentPick", RecentLock = "recentLock", WorldLock = "worldLock" }
+ns.Views = {
+    History = "history", Creatures = "creatures", Locations = "locations",
+    Items = "items", Containers = "containers", Report = "report",
+}
+ns.Labels = { Lifts = "Lifts", Gains = "Gains", Take = "Take", LockboxesCracked = "Lockboxes cracked" }
+ns.Colors = { Heading = { 0.9, 0.82, 0.45 }, Muted = { 0.75, 0.75, 0.75 } }
+ns.ROUND_MASK_TEXTURE = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+ns.BadgePositions = { Auto = "AUTO", Top = "TOP", Bottom = "BOTTOM", Left = "LEFT", Right = "RIGHT" }
+ns.BadgeLimits = { DefaultIconSize = 16, MinIconSize = 8, MaxIconSize = 32, MaxOffset = 32 }
 
 local PickpocketStates = ns.PickpocketStates
 local WORLD_CONTAINER_KEY_PREFIX = "GameObject:"
@@ -65,13 +75,7 @@ ns.Events = Events
 
 ns.Voice = {
     lifted = "pockets lifted",
-    gains = "ill-gotten gains",
-    purse = "typical purse",
-    knownMark = "Known mark",
-    likelyMark = "Likely mark",
-    noPockets = "No pockets",
     emptied = "Lifted",
-    possibleTake = "Possible take",
 }
 
 local bus = {}
@@ -128,6 +132,14 @@ ns.IsSecretValue = IsSecretValue
 ns.Readable = Readable
 ns.ReadableNum = ReadableNum
 
+-- The map, zone, and subzone a record is filed under.
+local function LocationKeys(record)
+    return ReadableNum(record.mapID) and record.mapID or 0,
+        Readable(record.zone) and record.zone or "",
+        Readable(record.subzone) and record.subzone or ""
+end
+ns.LocationKeys = LocationKeys
+
 local ANONYMOUS_CITIZEN = "Anonymous Citizen"
 local MarkCensus = ns.MarkCensus or {}
 
@@ -159,7 +171,7 @@ Addon.NpcKey = NpcKey
 
 function ns.ApplyRoundMask(frame, texture)
     local mask = frame:CreateMaskTexture()
-    mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+    mask:SetTexture(ns.ROUND_MASK_TEXTURE)
     mask:SetAllPoints(texture)
     texture:AddMaskTexture(mask)
     return mask
@@ -554,9 +566,7 @@ local function AddItemSample(row, items, onItem)
 end
 
 local function LocationRow(locations, rec)
-    local mapID = ReadableNum(rec.mapID) and rec.mapID or 0
-    local zone = Readable(rec.zone) and rec.zone or ""
-    local subzone = Readable(rec.subzone) and rec.subzone or ""
+    local mapID, zone, subzone = LocationKeys(rec)
     local byMap = locations[mapID] or {}
     locations[mapID] = byMap
     local byZone = byMap[zone] or {}
@@ -688,7 +698,7 @@ function Addon:GetContainerGroups()
                     for _, subzones in pairs(zones) do
                         for _, location in pairs(subzones) do
                             local combined = LocationRow(group.locations, location)
-                            combined.kind, combined.boxName = "worldLock", name
+                            combined.kind, combined.boxName = ns.PinKinds.WorldLock, name
                             combined.itemQualities = combined.itemQualities or {}
                             combined.itemIcons = combined.itemIcons or {}
                             combined.picks = combined.picks + (tonumber(location.picks) or 0)
@@ -733,9 +743,7 @@ end
 
 --========== recording ==========
 local function RecordItemLocation(row, item, rec, entry)
-    local mapID = ReadableNum(rec.mapID) and rec.mapID or 0
-    local zone = Readable(rec.zone) and rec.zone or ""
-    local subzone = Readable(rec.subzone) and rec.subzone or ""
+    local mapID, zone, subzone = LocationKeys(rec)
     if mapID == 0 and zone == "" and subzone == "" then return end
     if entry then
         Addon:HistoryItemLocation(row, item.id, entry, "add")
@@ -837,9 +845,7 @@ function Addon:RecordPick(rec)
 end
 
 local function ChangeManualLocation(row, itemID, entry, delta)
-    local mapID = ReadableNum(entry.mapID) and entry.mapID or 0
-    local zone = Readable(entry.zone) and entry.zone or ""
-    local subzone = Readable(entry.subzone) and entry.subzone or ""
+    local mapID, zone, subzone = LocationKeys(entry)
     if mapID == 0 and zone == "" and subzone == "" then return end
     row.manualItemLocations = row.manualItemLocations or {}
     local maps = row.manualItemLocations[itemID] or {}
@@ -1093,18 +1099,14 @@ local function SubtractGlobalItems(db, items)
 end
 
 local function ExistingLocation(locations, entry)
-    local mapID = ReadableNum(entry.mapID) and entry.mapID or 0
-    local zone = Readable(entry.zone) and entry.zone or ""
-    local subzone = Readable(entry.subzone) and entry.subzone or ""
+    local mapID, zone, subzone = LocationKeys(entry)
     local byMap = locations and locations[mapID]
     local byZone = byMap and byMap[zone]
     return byZone and byZone[subzone]
 end
 
 local function PruneLocation(locations, entry)
-    local mapID = ReadableNum(entry.mapID) and entry.mapID or 0
-    local zone = Readable(entry.zone) and entry.zone or ""
-    local subzone = Readable(entry.subzone) and entry.subzone or ""
+    local mapID, zone, subzone = LocationKeys(entry)
     local byMap = locations and locations[mapID]
     local byZone = byMap and byMap[zone]
     local row = byZone and byZone[subzone]
