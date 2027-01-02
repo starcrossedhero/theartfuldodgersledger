@@ -396,13 +396,7 @@ local function ShowMarkLockTooltip(pin)
     local place = entry.subzone or entry.zone
     if place then GameTooltip:AddLine(place, 0.75, 0.75, 0.75) end
     GameTooltip:AddLine(("Nearby recent lockboxes cracked: %d"):format(location.picks), 1, 1, 1)
-    local group
-    for _, candidate in ipairs(Addon:GetContainerGroups()) do
-        if candidate.world and candidate.name == location.boxName then
-            group = candidate
-            break
-        end
-    end
+    local group = Addon:GetWorldLockboxGroup(location.boxName)
     if group and (tonumber(group.openings) or 0) > 0 then
         ShowOverallTake(group, tonumber(group.openings), "Lockbox history (all locations):", MAP_LOCKBOXES)
     else
@@ -482,7 +476,7 @@ function PinMixin:OnAcquired(location)
     self.location = location
     local isSelected = SameLocation(location, selectedLocation) or location.containsSelected
     if IsMarkPin(location) then
-        self.MarkerBackground:SetColorTexture(0.35, 0.22, 0.05, 0.95)
+        self.MarkerBackground:SetColorTexture(unpack(ns.MARK_PIN_COLOR))
         self:SetSize(MARK_PIN_SIZE, MARK_PIN_SIZE)
         self.Texture:SetSize(MARK_PIN_ICON_SIZE, MARK_PIN_ICON_SIZE)
     elseif isSelected then
@@ -497,8 +491,7 @@ function PinMixin:OnAcquired(location)
     local baseScale = self:GetMap():GetScaleForMinZoom()
     self:SetScalingLimits(1, baseScale, baseScale)
     self:ApplyCurrentScale()
-    self.Texture:SetTexture((location.kind == "worldLock" or location.kind == "recentLock")
-        and "Interface\\Icons\\INV_Box_01" or "Interface\\Icons\\INV_Misc_Coin_01")
+    self.Texture:SetTexture(ns.PinIcon(location.kind))
     self.Texture:SetTexCoord(0, 1, 0, 1)
     self.Texture:SetVertexColor(1, 1, 1, 1)
     self.Texture:SetAlpha(1)
@@ -692,11 +685,7 @@ local function AddMarkPins(mapCanvas, targetMapID)
                     column[cellY] = cell
                     local key, boxName
                     if isWorldLock then
-                        local container = Addon.db.containers[ns.ContainerKey(entry.worldObjectID, true)]
-                        boxName = container and container.name or entry.name
-                        if type(boxName) ~= "string" or boxName == "" then
-                            boxName = "Lockbox " .. entry.worldObjectID
-                        end
+                        boxName = Addon:GetWorldLockboxName(entry)
                         key = "lockbox:" .. boxName
                     else
                         key = entry.npc and ("npc:" .. Addon.NpcKey(entry.npc, entry.diff)) or entry

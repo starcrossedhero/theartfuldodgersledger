@@ -8,6 +8,15 @@ local NpcKey = Addon.NpcKey
 local HistoryRecordTypes = ns.HistoryRecordTypes
 local HistoryOutcomes = ns.HistoryOutcomes
 
+ns.MARK_PIN_COLOR = { 0.35, 0.22, 0.05, 0.95 }
+
+function ns.PinIcon(kind)
+    if kind == "recentLock" or kind == "worldLock" then
+        return "Interface\\Icons\\INV_Box_01"
+    end
+    return "Interface\\Icons\\INV_Misc_Coin_01"
+end
+
 -- The kind of map pin a job earns, if any.
 function Addon:GetPinKind(entry)
     if entry.recordType == HistoryRecordTypes.Mark and entry.outcome == HistoryOutcomes.Picked then

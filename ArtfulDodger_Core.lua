@@ -715,6 +715,22 @@ function Addon:GetContainerGroups()
     return groups
 end
 
+-- The name a world lockbox job is shown and grouped under.
+function Addon:GetWorldLockboxName(entry)
+    local container = self.db.containers[ns.ContainerKey(entry.worldObjectID, true)]
+    local name = container and container.name or entry.name
+    if type(name) ~= "string" or name == "" then
+        return "Lockbox " .. entry.worldObjectID
+    end
+    return name
+end
+
+function Addon:GetWorldLockboxGroup(name)
+    for _, group in ipairs(self:GetContainerGroups()) do
+        if group.world and group.name == name then return group end
+    end
+end
+
 --========== recording ==========
 local function RecordItemLocation(row, item, rec, entry)
     local mapID = ReadableNum(rec.mapID) and rec.mapID or 0

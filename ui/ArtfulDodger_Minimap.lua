@@ -23,12 +23,8 @@ local function Describe(subject)
     local entry = subject.entry
     local name, row, count = subject.boxName, nil, 0
     if name then
-        for _, group in ipairs(Addon:GetContainerGroups()) do
-            if group.world and group.name == name then
-                row, count = group, group.openings
-                break
-            end
-        end
+        row = Addon:GetWorldLockboxGroup(name)
+        count = row and row.openings
     else
         local mark = entry.npc and Addon.db.npcs[Addon.NpcKey(entry.npc, entry.diff)]
         name = ns.ResolveNPCName(entry.npc, mark and mark.name, entry.name)
@@ -69,7 +65,7 @@ local function CreatePin()
     pin:SetSize(PIN_SIZE, PIN_SIZE)
     local background = pin:CreateTexture(nil, "ARTWORK")
     background:SetAllPoints(pin)
-    background:SetColorTexture(0.35, 0.22, 0.05, 0.95)
+    background:SetColorTexture(unpack(ns.MARK_PIN_COLOR))
     ns.ApplyRoundMask(pin, background)
     pin.icon = pin:CreateTexture(nil, "OVERLAY")
     pin.icon:SetSize(PIN_ICON_SIZE, PIN_ICON_SIZE)
@@ -162,11 +158,7 @@ local function Rebuild()
                 local north, west = map.north + map.height * y, map.west + map.width * x
                 local boxName, subject
                 if kind == "recentLock" then
-                    local container = Addon.db.containers[ns.ContainerKey(entry.worldObjectID, true)]
-                    boxName = container and container.name or entry.name
-                    if type(boxName) ~= "string" or boxName == "" then
-                        boxName = "Lockbox " .. entry.worldObjectID
-                    end
+                    boxName = Addon:GetWorldLockboxName(entry)
                     subject = boxName
                 else
                     subject = entry.npc and Addon.NpcKey(entry.npc, entry.diff) or "name:" .. tostring(entry.name)
@@ -268,8 +260,7 @@ local function Update()
                         used = used + 1
                         local pin = pins[used] or CreatePin()
                         pins[used] = pin
-                        pin.icon:SetTexture(point.kind == "recentLock"
-                            and "Interface\\Icons\\INV_Box_01" or "Interface\\Icons\\INV_Misc_Coin_01")
+                        pin.icon:SetTexture(ns.PinIcon(point.kind))
                         pin:ClearAllPoints()
                         pin:SetPoint("CENTER", layer, "CENTER", x * halfWidth, y * halfHeight)
                         pin:Show()
